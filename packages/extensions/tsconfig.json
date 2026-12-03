@@ -18,5 +18,6 @@
       "@openchamber/sdk/ui": ["../sdk/src/ui/index.ts"]
     }
   },
-  "include": ["*/src/**/*.ts"]
+  "include": ["*/src/**/*.ts"],
+  "exclude": ["*/src/**/*.test.ts", "*/src/**/*.test-support.ts"]
 }
