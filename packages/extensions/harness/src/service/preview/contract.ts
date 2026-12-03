@@ -1,28 +1,20 @@
-export type PreviewStatus = 'none' | 'starting' | 'running' | 'stopped' | 'error';
+import type { PreviewState } from '../../shared/preview-protocol.ts';
 
-export type PreviewState = {
-  worktree: string;
-  projectRoot: string;
-  key: string;
-  status: PreviewStatus;
-  url: string | null;
-  error: string | null;
-  updatedAt: number;
-};
+export type { PreviewState, PreviewStatus } from '../../shared/preview-protocol.ts';
 
 export type EnsurePreviewInput = {
   projectRoot: string;
   worktree: string;
-  /** Overrides the key derived from the worktree path (setup uses this for its throwaway second stack). */
   key?: string;
 };
 
 export interface PreviewController {
   ensure(input: EnsurePreviewInput): Promise<PreviewState>;
-  stop(worktree: string, options?: { removeVolumes?: boolean }): Promise<void>;
-  get(worktree: string): PreviewState | null;
+  restart(worktreeOrKey: string): Promise<PreviewState>;
+  stop(worktreeOrKey: string, options?: { removeVolumes?: boolean }): Promise<void>;
+  get(worktreeOrKey: string): PreviewState | null;
   list(): PreviewState[];
-  logs(worktree: string, tail?: number): Promise<string>;
+  logs(worktreeOrKey: string, tail?: number): Promise<string>;
   isAvailable(): Promise<boolean>;
 }
 
@@ -35,4 +27,19 @@ export const registerPreviewController = (value: PreviewController): void => {
 export const getPreviewController = (): PreviewController => {
   if (!controller) throw new Error('preview controller not registered');
   return controller;
+};
+
+export type WorktreeResolver = {
+  resolve(directory: string): Promise<{ worktree: string; projectRoot: string } | null>;
+};
+
+let resolver: WorktreeResolver | null = null;
+
+export const registerWorktreeResolver = (value: WorktreeResolver): void => {
+  resolver = value;
+};
+
+export const getWorktreeResolver = (): WorktreeResolver => {
+  if (!resolver) throw new Error('worktree resolver not registered');
+  return resolver;
 };

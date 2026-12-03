@@ -3,6 +3,7 @@ import http from 'node:http';
 import { createServiceHost } from '@openchamber/sdk';
 
 import { HEALTH_PATH, SERVICE_LOG_PREFIX } from './constants.ts';
+import { startPreviews } from './preview/index.ts';
 import { readBody } from './read-body.ts';
 import { createRouter, sendJson, type Route } from './router.ts';
 import { routes } from './routes/index.ts';
@@ -18,6 +19,9 @@ if (!port || !token) {
 const host = createServiceHost({ env: process.env });
 const version = await readPackageVersion();
 const router = createRouter(routes);
+void startPreviews(host, process.env).catch((cause: unknown) => {
+  console.error(`${SERVICE_LOG_PREFIX} previews failed to start: ${cause instanceof Error ? cause.message : String(cause)}`);
+});
 
 const dispatch = async (route: Route, req: http.IncomingMessage, res: http.ServerResponse, query: URLSearchParams) => {
   try {
