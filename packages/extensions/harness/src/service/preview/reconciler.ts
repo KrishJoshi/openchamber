@@ -25,7 +25,7 @@ export class PreviewReconciler {
     const directory = request.event.project.directory;
     if (!directory) return;
     const resolved = await this.worktrees.resolve(directory);
-    if (!resolved) return;
+    if (!resolved || this.controller.isManaged(resolved.worktree)) return;
     await this.controller.addProject(resolved.projectRoot);
     const startIfIdle = resolved.linked && PREVIEW_LAZY_START_EVENTS.has(request.event.type);
     await this.controller.recordActivity(resolved.worktree, resolved.projectRoot, startIfIdle);
@@ -51,7 +51,7 @@ export class PreviewReconciler {
     for (const projectRoot of this.controller.knownProjects()) {
       const listed = existsSync(projectRoot) ? await this.worktrees.list(projectRoot) : null;
       for (const entry of listed?.slice(1) ?? []) {
-        if (!entry.bare) await this.controller.discover(entry.path, projectRoot);
+        if (!entry.bare && !this.controller.isManaged(entry.path)) await this.controller.discover(entry.path, projectRoot);
       }
       const gone = this.controller.list().filter((state) => (
         state.projectRoot === projectRoot && isGone(state.worktree, projectRoot, listed)

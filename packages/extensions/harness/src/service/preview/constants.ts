@@ -39,6 +39,7 @@ export const PREVIEW_LOG_TAIL_MAX = 2_000;
 export const PREVIEW_IDLE_STOP_MS = 30 * 60_000;
 export const PREVIEW_RECONCILE_INTERVAL_MS = 10_000;
 export const PREVIEW_MAX_CONCURRENT_STARTS = 2;
+export const PREVIEW_ROUTE_SETTLE_MS = 1_500;
 export const PREVIEW_LAZY_START_EVENTS: ReadonlySet<string> = new Set(['session-created', 'turn-started']);
 
 export const PREVIEW_INSTRUCTIONS_LOG_TAIL = 100;

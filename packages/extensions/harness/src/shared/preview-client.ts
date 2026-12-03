@@ -7,19 +7,14 @@ const ensureOk = (status: number, body: string): string => {
   throw new Error(`HTTP ${status}: ${body.slice(0, 200)}`);
 };
 
-const isInside = (directory: string, worktree: string): boolean => (
-  directory === worktree || directory.startsWith(`${worktree}/`)
-);
-
-export const listPreviews = async (host: HostClient): Promise<PreviewState[]> => {
-  const answer = await host.serviceRequest({ method: 'GET', path: PREVIEW_PATHS.list });
+export const listPreviews = async (host: HostClient, directory?: string): Promise<PreviewState[]> => {
+  const answer = await host.serviceRequest({ method: 'GET', path: PREVIEW_PATHS.list, query: directory ? { directory } : undefined });
   return previewListSchema.parse(JSON.parse(ensureOk(answer.status, answer.body))).previews;
 };
 
-export const findPreviewFor = (previews: readonly PreviewState[], directory: string): PreviewState | null => {
-  const matches = previews.filter((preview) => isInside(directory, preview.worktree));
-  return matches.sort((left, right) => right.worktree.length - left.worktree.length)[0] ?? null;
-};
+export const findPreviewFor = async (host: HostClient, directory: string): Promise<PreviewState | null> => (
+  (await listPreviews(host, directory))[0] ?? null
+);
 
 export const fetchPreviewLogs = async (host: HostClient, worktree: string, tail: number): Promise<string> => {
   const answer = await host.serviceRequest({ method: 'GET', path: PREVIEW_PATHS.logs, query: { worktree, tail: String(tail) } });

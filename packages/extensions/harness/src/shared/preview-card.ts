@@ -3,8 +3,8 @@ import { mountBadge, mountBanner, mountButton, mountText } from '@openchamber/sd
 
 import type { MessageKey } from '../i18n/messages/en.ts';
 import type { Translate } from '../i18n/index.ts';
-import { fetchPreviewLogs, findPreviewFor, listPreviews, postPreviewAction } from './preview-client.ts';
-import { PREVIEW_EVENT_TOPIC, type PreviewState, type PreviewStatus } from './preview-protocol.ts';
+import { fetchPreviewLogs, findPreviewFor, postPreviewAction } from './preview-client.ts';
+import { PREVIEW_EVENT_TOPIC, PREVIEW_STARTING_POLL_MS, type PreviewState, type PreviewStatus } from './preview-protocol.ts';
 
 type Tone = 'neutral' | 'success' | 'info' | 'error';
 
@@ -62,6 +62,7 @@ export const mountPreviewCard = (parent: Element, host: HostClient, t: Translate
   let current: PreviewState | null = options.fallback;
   let failure: string | null = null;
   let busy = false;
+  let pollTimer: ReturnType<typeof setTimeout> | null = null;
 
   const loadLogs = async (): Promise<void> => {
     if (!current) return;
@@ -126,16 +127,22 @@ export const mountPreviewCard = (parent: Element, host: HostClient, t: Translate
     }
   };
 
+  const schedulePoll = (): void => {
+    if (pollTimer) clearTimeout(pollTimer);
+    pollTimer = current?.status === 'starting' ? setTimeout(() => { void refresh(); }, PREVIEW_STARTING_POLL_MS) : null;
+  };
+
   const refresh = async (): Promise<void> => {
     const target = directory ?? current?.worktree ?? null;
     if (target) {
       try {
-        current = findPreviewFor(await listPreviews(host), target) ?? (directory ? null : current);
+        current = (await findPreviewFor(host, target)) ?? (directory ? null : current);
       } catch (cause) {
         failure = cause instanceof Error ? cause.message : String(cause);
       }
     }
     paint();
+    schedulePoll();
     if (!logsView.hidden) await loadLogs();
   };
 
@@ -154,6 +161,8 @@ export const mountPreviewCard = (parent: Element, host: HostClient, t: Translate
     },
     refresh,
     dispose: () => {
+      if (pollTimer) clearTimeout(pollTimer);
+      pollTimer = null;
       unsubscribe();
       body.remove();
       logsView.remove();

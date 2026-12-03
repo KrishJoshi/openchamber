@@ -16,6 +16,14 @@ if (!port || !token) {
   process.exit(1);
 }
 
+const describe = (cause: unknown): string => (cause instanceof Error ? cause.stack ?? cause.message : String(cause));
+process.on('unhandledRejection', (cause) => {
+  console.error(`${SERVICE_LOG_PREFIX} unhandled rejection: ${describe(cause)}`);
+});
+process.on('uncaughtException', (cause) => {
+  console.error(`${SERVICE_LOG_PREFIX} uncaught exception: ${describe(cause)}`);
+});
+
 const host = createServiceHost({ env: process.env });
 const version = await readPackageVersion();
 const router = createRouter(routes);

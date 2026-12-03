@@ -4,6 +4,8 @@ export const PREVIEW_STATUSES = ['none', 'starting', 'running', 'stopped', 'erro
 
 export const PREVIEW_EVENT_TOPIC = 'preview';
 
+export const PREVIEW_STARTING_POLL_MS = 3_000;
+
 export const PREVIEW_PATHS = {
   list: '/previews',
   ensure: '/previews/ensure',

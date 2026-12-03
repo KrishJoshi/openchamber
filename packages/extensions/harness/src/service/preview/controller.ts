@@ -12,7 +12,7 @@ import type { Limiter } from './limiter.ts';
 import type { ReadManifest } from './manifest-reader.ts';
 import type { PreviewStore } from './store.ts';
 import type { PreviewSurfaces } from './surfaces.ts';
-import { samePath } from './worktrees.ts';
+import { canonicalPath, samePath } from './worktrees.ts';
 
 export type PreviewControllerDeps = {
   stacks: KiriStacks;
@@ -22,6 +22,7 @@ export type PreviewControllerDeps = {
   limiter: Limiter;
   now: () => number;
   idleStopMs?: number;
+  isManaged?: (worktree: string) => boolean;
 };
 
 type Entry = {
@@ -50,7 +51,11 @@ const snapshot = (entry: Entry): PreviewState => ({
   updatedAt: entry.updatedAt,
 });
 
-const keyFor = (worktreeOrKey: string): string => (path.isAbsolute(worktreeOrKey) ? pathKeyOf(worktreeOrKey) : askKeyOf(worktreeOrKey));
+const keyFor = (worktreeOrKey: string): string => (path.isAbsolute(worktreeOrKey) ? pathKeyOf(canonicalPath(worktreeOrKey)) : askKeyOf(worktreeOrKey));
+
+const report = (what: string) => (cause: unknown): void => {
+  console.error(`[harness] ${what} failed: ${describeError(cause)}`);
+};
 
 export class HarnessPreviewController implements PreviewController {
   private readonly entries = new Map<string, Entry>();
@@ -60,9 +65,18 @@ export class HarnessPreviewController implements PreviewController {
 
   async restore(): Promise<void> {
     const stored = await this.deps.store.load();
-    for (const project of stored.projects) this.projects.add(project);
+    for (const project of stored.projects) this.projects.add(canonicalPath(project));
+    const orphaned: string[] = [];
     for (const item of stored.previews) {
-      const entry = this.createEntry(item.key, item.worktree, item.projectRoot);
+      const worktree = canonicalPath(item.worktree);
+      const key = item.key === pathKeyOf(item.worktree) ? pathKeyOf(worktree) : item.key;
+      if (key !== item.key) orphaned.push(item.key);
+      if (this.isManaged(worktree)) {
+        orphaned.push(key);
+        continue;
+      }
+      if (this.entries.has(key)) continue;
+      const entry = this.createEntry(key, worktree, canonicalPath(item.projectRoot));
       entry.lastActivityAt = item.lastActivityAt;
       this.entries.set(entry.key, entry);
       const plan = await this.planFor(entry).catch(() => null);
@@ -70,6 +84,14 @@ export class HarnessPreviewController implements PreviewController {
       entry.status = running ? 'running' : 'stopped';
       await this.deps.surfaces.publish(snapshot(entry), entry.ownsWorktree);
     }
+    if (orphaned.length > 0) {
+      await this.persist();
+      void this.reap(orphaned);
+    }
+  }
+
+  isManaged(worktree: string): boolean {
+    return this.deps.isManaged?.(worktree) ?? false;
   }
 
   knownProjects(): string[] {
@@ -77,31 +99,37 @@ export class HarnessPreviewController implements PreviewController {
   }
 
   async addProject(projectRoot: string): Promise<void> {
-    if (this.projects.has(projectRoot)) return;
-    this.projects.add(projectRoot);
+    const canonical = canonicalPath(projectRoot);
+    if (this.projects.has(canonical)) return;
+    this.projects.add(canonical);
     await this.persist();
   }
 
   async ensure(input: EnsurePreviewInput): Promise<PreviewState> {
-    const key = input.key ? askKeyOf(input.key) : pathKeyOf(input.worktree);
-    await this.addProject(input.projectRoot);
-    const entry = this.entries.get(key) ?? this.createEntry(key, input.worktree, input.projectRoot);
+    const worktree = canonicalPath(input.worktree);
+    const projectRoot = canonicalPath(input.projectRoot);
+    const key = input.key ? askKeyOf(input.key) : pathKeyOf(worktree);
+    const entry = this.entries.get(key) ?? this.createEntry(key, worktree, projectRoot);
     this.entries.set(key, entry);
     entry.lastActivityAt = this.deps.now();
     if (entry.pending) return entry.pending;
     if (entry.status === 'running') return snapshot(entry);
-    const pending = this.start(entry).finally(() => {
-      entry.pending = null;
-    });
-    entry.pending = pending;
+    const pending = this.track(entry, this.start(entry));
+    await this.addProject(projectRoot);
     return pending;
   }
 
-  async restart(worktreeOrKey: string): Promise<PreviewState> {
+  restart(worktreeOrKey: string): Promise<PreviewState> {
     const entry = this.find(worktreeOrKey);
-    if (!entry) throw new Error(`No preview is tracked for ${worktreeOrKey}`);
-    await this.stop(entry.key);
-    return this.ensure({ worktree: entry.worktree, projectRoot: entry.projectRoot, key: entry.key });
+    if (!entry) return Promise.reject(new Error(`No preview is tracked for ${worktreeOrKey}`));
+    const previous = entry.pending;
+    return this.track(entry, (async () => {
+      await previous?.catch(() => null);
+      await this.update(entry, 'starting', null);
+      const plan = entry.plan && existsSync(entry.worktree) ? entry.plan : null;
+      await (plan ? this.deps.stacks.stop(plan) : this.deps.stacks.stopByKey(entry.key));
+      return this.start(entry);
+    })());
   }
 
   async stop(worktreeOrKey: string, options?: { removeVolumes?: boolean }): Promise<void> {
@@ -146,7 +174,10 @@ export class HarnessPreviewController implements PreviewController {
     return this.deps.stacks.isAvailable();
   }
 
-  async discover(worktree: string, projectRoot: string): Promise<void> {
+  async discover(rawWorktree: string, rawProjectRoot: string): Promise<void> {
+    const worktree = canonicalPath(rawWorktree);
+    const projectRoot = canonicalPath(rawProjectRoot);
+    if (this.isManaged(worktree)) return;
     const existing = this.entries.get(pathKeyOf(worktree));
     if (existing) {
       if (!existing.plan) await this.planFor(existing);
@@ -160,7 +191,8 @@ export class HarnessPreviewController implements PreviewController {
     await this.persist();
   }
 
-  async recordActivity(worktree: string, projectRoot: string, startIfIdle: boolean): Promise<void> {
+  async recordActivity(rawWorktree: string, projectRoot: string, startIfIdle: boolean): Promise<void> {
+    const worktree = canonicalPath(rawWorktree);
     const entry = this.entries.get(pathKeyOf(worktree));
     if (entry) {
       entry.lastActivityAt = this.deps.now();
@@ -182,6 +214,20 @@ export class HarnessPreviewController implements PreviewController {
 
   async forget(key: string): Promise<void> {
     await this.stop(key, { removeVolumes: true });
+  }
+
+  private track(entry: Entry, work: Promise<PreviewState>): Promise<PreviewState> {
+    entry.status = 'starting';
+    entry.error = null;
+    const pending: Promise<PreviewState> = work.finally(() => {
+      if (entry.pending === pending) entry.pending = null;
+    });
+    entry.pending = pending;
+    return pending;
+  }
+
+  private async reap(keys: readonly string[]): Promise<void> {
+    for (const key of new Set(keys)) await this.deps.stacks.teardownByKey(key).catch(report(`teardown of ${key}`));
   }
 
   private async start(entry: Entry): Promise<PreviewState> {
@@ -234,8 +280,8 @@ export class HarnessPreviewController implements PreviewController {
   private find(worktreeOrKey: string): Entry | null {
     const byKey = this.entries.get(worktreeOrKey);
     if (byKey) return byKey;
-    if (!path.isAbsolute(worktreeOrKey)) return null;
-    const derived = this.entries.get(pathKeyOf(worktreeOrKey));
+    if (!path.isAbsolute(worktreeOrKey)) return this.entries.get(askKeyOf(worktreeOrKey)) ?? null;
+    const derived = this.entries.get(keyFor(worktreeOrKey));
     if (derived) return derived;
     return [...this.entries.values()].find((entry) => samePath(entry.worktree, worktreeOrKey)) ?? null;
   }

@@ -11,11 +11,21 @@ export type ResolvedWorktree = { worktree: string; projectRoot: string; branch: 
 const BRANCH_REF_PREFIX = 'refs/heads/';
 
 export const canonicalPath = (target: string): string => {
-  try {
-    return realpathSync(target);
-  } catch {
-    return path.resolve(target);
+  const absolute = path.resolve(target);
+  const missing: string[] = [];
+  for (let current = absolute; ; current = path.dirname(current)) {
+    try {
+      return path.join(realpathSync.native(current), ...missing.reverse());
+    } catch {
+      if (current === path.dirname(current)) return absolute;
+      missing.push(path.basename(current));
+    }
   }
+};
+
+export const isWithin = (target: string, directory: string): boolean => {
+  const relative = path.relative(canonicalPath(directory), canonicalPath(target));
+  return relative.length > 0 && !relative.startsWith('..') && !path.isAbsolute(relative);
 };
 
 export const samePath = (left: string, right: string): boolean => canonicalPath(left) === canonicalPath(right);

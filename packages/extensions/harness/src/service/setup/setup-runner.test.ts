@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test';
+import { realpathSync, symlinkSync } from 'node:fs';
 import path from 'node:path';
 
 import type { ServiceSessionStart } from '@openchamber/sdk';
@@ -45,6 +46,7 @@ const makeRunner = (options: HarnessOptions) => {
   const validations = [...options.validations];
   const turns = [...(options.turns ?? [])];
   const validator: Validator = { validate: async () => validations.shift() ?? passing };
+  const stopped: Array<{ target: string; removeVolumes: boolean | undefined }> = [];
   const runner = new SetupRunner({
     sessions: {
       start: async (input) => {
@@ -60,6 +62,11 @@ const makeRunner = (options: HarnessOptions) => {
     store: new SetupStore(path.join(dataDir, 'setup-status.json')),
     run: runCommand,
     createValidator: () => validator,
+    preview: () => ({
+      stop: async (target, options) => {
+        stopped.push({ target, removeVolumes: options?.removeVolumes });
+      },
+    }),
     waitForTurn: async () => turns.shift() ?? 'finished',
     detectDomain: async () => 'kiri.local',
     now: options.now ?? (() => 1_000),
@@ -68,7 +75,7 @@ const makeRunner = (options: HarnessOptions) => {
     maxRepairs: 3,
     totalTimeoutMs: 60_000,
   });
-  return { runner, started, sent, published, dataDir };
+  return { runner, started, sent, published, dataDir, stopped };
 };
 
 const finalRecord = (published: SetupRecord[]): SetupRecord | undefined => published.at(-1);
@@ -166,6 +173,32 @@ describe('SetupRunner', () => {
     release('finished');
     await harness.runner.waitForIdle();
     expect(finalRecord(harness.published)?.status).toBe('ready');
+  });
+
+  test('tears down the setup worktree, agent sandbox and secondary stacks with their volumes when it finishes', async () => {
+    const repo = createRepo(VITE_REPO, true);
+    const harness = makeRunner({ validations: [failingAt('preview', 'boom')], turns: ['finished'] });
+    await harness.runner.start({ projectRoot: repo });
+    await harness.runner.waitForIdle();
+    const worktree = finalRecord(harness.published)?.worktree ?? '';
+    expect(harness.stopped).toEqual([
+      { target: worktree, removeVolumes: true },
+      { target: 'setupabc1234', removeVolumes: true },
+      { target: 'bsetupabc1234', removeVolumes: true },
+    ]);
+  });
+
+  test('keys records by the canonical project root whichever spelling of the path is used', async () => {
+    const repo = createRepo(VITE_REPO, true);
+    const alias = path.join(tempDir('setup-alias-'), 'repo');
+    symlinkSync(repo, alias);
+    const harness = makeRunner({ validations: [passing] });
+    await harness.runner.start({ projectRoot: alias });
+    await harness.runner.waitForIdle();
+    const canonical = realpathSync.native(repo);
+    expect(finalRecord(harness.published)?.projectRoot).toBe(canonical);
+    expect((await harness.runner.status(repo))?.projectRoot).toBe(canonical);
+    expect((await harness.runner.status(alias))?.status).toBe('ready');
   });
 
   test('a directory that is not a git repository is an error', async () => {

@@ -4,6 +4,8 @@ import type { ServiceHost } from '@openchamber/sdk';
 
 import type { DatabaseIsolation } from '../../shared/manifest.ts';
 import type { SetupRecord, SetupStartRequest, SetupStartResponse, SetupStepResult } from '../../shared/setup-protocol.ts';
+import type { PreviewController } from '../preview/contract.ts';
+import { canonicalPath } from '../preview/worktrees.ts';
 import { SETUP_AGENT_KEY_PREFIX, SETUP_SECONDARY_KEY_PREFIX, SETUP_SESSION_TITLE, SETUP_TIMED_OUT_MESSAGE } from './constants.ts';
 import { detectDatabase } from './database-detect.ts';
 import { draftSetup } from './manifest-draft.ts';
@@ -23,6 +25,7 @@ export type SetupRunnerDeps = {
   store: SetupStore;
   run: CommandRunner;
   createValidator: () => Validator;
+  preview: () => Pick<PreviewController, 'stop'> | null;
   waitForTurn: TurnWaiter;
   detectDomain: () => Promise<string>;
   now: () => number;
@@ -38,6 +41,7 @@ type Job = {
   record: SetupRecord;
   steps: SetupStepResult[];
   deadline: number;
+  sandboxKey: string | null;
 };
 
 const pendingRecord = (projectRoot: string, isolation: DatabaseIsolation | null, databaseKind: SetupRecord['databaseKind'], now: number): SetupRecord => ({
@@ -63,15 +67,16 @@ export class SetupRunner {
 
   async status(directory: string): Promise<SetupRecord | null> {
     await this.deps.store.load();
-    const projectRoot = await resolveRepoRoot(this.deps.run, directory).catch(() => directory);
-    return this.deps.store.get(projectRoot);
+    const canonical = canonicalPath(directory);
+    const projectRoot = await resolveRepoRoot(this.deps.run, canonical).catch(() => canonical);
+    return this.deps.store.get(canonicalPath(projectRoot));
   }
 
   async start(request: SetupStartRequest): Promise<SetupStartResponse> {
     await this.deps.store.load();
     let projectRoot: string;
     try {
-      projectRoot = await resolveRepoRoot(this.deps.run, request.projectRoot);
+      projectRoot = canonicalPath(await resolveRepoRoot(this.deps.run, canonicalPath(request.projectRoot)));
     } catch (error) {
       return { state: 'error', error: `Not a git repository: ${error instanceof Error ? error.message : String(error)}` };
     }
@@ -82,7 +87,7 @@ export class SetupRunner {
     if (database && !isolation) return { state: 'needs_isolation', databaseKind: database.kind };
     const record = pendingRecord(projectRoot, database ? isolation : null, database?.kind ?? null, this.deps.now());
     await this.save(record);
-    const job = this.execute({ record, steps: [], deadline: this.deps.now() + this.deps.totalTimeoutMs })
+    const job = this.execute({ record, steps: [], deadline: this.deps.now() + this.deps.totalTimeoutMs, sandboxKey: null })
       .catch((error) => console.error(`[harness] setup for ${projectRoot} failed to finish`, error))
       .finally(() => this.active.delete(projectRoot));
     this.active.set(projectRoot, job);
@@ -126,6 +131,7 @@ export class SetupRunner {
     job.steps.push({ step: 'draft', passed: true, summary: `Wrote ${written.join(', ')}` });
 
     const key = `${SETUP_AGENT_KEY_PREFIX}${this.deps.randomKey()}`;
+    job.sandboxKey = key;
     const prompt = buildSetupPrompt({
       projectName: path.basename(projectRoot),
       branch,
@@ -181,10 +187,22 @@ export class SetupRunner {
     }
   }
 
+  private async releasePreviews(job: Job): Promise<void> {
+    const controller = this.deps.preview();
+    const { worktree } = job.record;
+    if (!controller || !worktree) return;
+    const targets = job.sandboxKey ? [worktree, job.sandboxKey, `${SETUP_SECONDARY_KEY_PREFIX}${job.sandboxKey}`] : [worktree];
+    await this.patch(job, { phase: 'Tearing down the setup previews' });
+    for (const target of targets) {
+      await controller.stop(target, { removeVolumes: true }).catch((error) => console.error(`[harness] setup preview teardown for ${target} failed`, error));
+    }
+  }
+
   private async finish(job: Job, initial: Outcome): Promise<void> {
     const outcome = await this.commit(job, initial);
     const failing = job.steps.find((entry) => !entry.passed);
     const detail = outcome.passed ? null : (outcome.detail ?? (failing ? `Setup failed at the ${failing.step} step.` : 'Setup did not complete.'));
+    await this.releasePreviews(job);
     await this.patch(job, { status: outcome.passed ? 'ready' : 'needs_attention', phase: null, previewUrl: outcome.previewUrl, detail });
     const { sessionId, branch } = job.record;
     if (!sessionId || outcome.timedOut) return;

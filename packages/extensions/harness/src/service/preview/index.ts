@@ -5,6 +5,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { OPENCHAMBER_SERVICE_DATA_DIR, type ServiceHost } from '@openchamber/sdk';
 
 import { onSessionEvent } from '../events.ts';
+import { SETUP_WORKTREES_DIR } from '../setup/constants.ts';
 import { PREVIEW_MAX_CONCURRENT_STARTS } from './constants.ts';
 import { registerPreviewController, registerWorktreeResolver } from './contract.ts';
 import { HarnessPreviewController } from './controller.ts';
@@ -17,13 +18,14 @@ import { readWorktreeManifest } from './manifest-reader.ts';
 import { PreviewReconciler } from './reconciler.ts';
 import { PreviewStore } from './store.ts';
 import { PreviewSurfaces } from './surfaces.ts';
-import { GitWorktrees } from './worktrees.ts';
+import { GitWorktrees, isWithin } from './worktrees.ts';
 
 const FALLBACK_DATA_DIR_NAME = 'openchamber-harness';
 
 export const startPreviews = async (host: ServiceHost, env: NodeJS.ProcessEnv): Promise<() => void> => {
   const dataDir = env[OPENCHAMBER_SERVICE_DATA_DIR] ?? path.join(os.tmpdir(), FALLBACK_DATA_DIR_NAME);
   const worktrees = new GitWorktrees(defaultExec);
+  const setupWorktreesDir = path.join(dataDir, SETUP_WORKTREES_DIR);
   const controller = new HarnessPreviewController({
     stacks: new KiriStacks({
       dataDir,
@@ -38,6 +40,7 @@ export const startPreviews = async (host: ServiceHost, env: NodeJS.ProcessEnv): 
     readManifest: readWorktreeManifest,
     limiter: createLimiter(PREVIEW_MAX_CONCURRENT_STARTS),
     now: Date.now,
+    isManaged: (worktree) => isWithin(worktree, setupWorktreesDir),
   });
   registerPreviewController(controller);
   registerWorktreeResolver(worktrees);

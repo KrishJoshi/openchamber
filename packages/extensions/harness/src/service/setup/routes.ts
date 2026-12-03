@@ -55,6 +55,7 @@ const runnerFor = (host: ServiceHost): SetupRunner => {
     },
     store: new SetupStore(path.join(dataDir, SETUP_STORE_FILE)),
     run: runCommand,
+    preview: previewController,
     createValidator: () => new SetupValidator({ run: runCommand, preview: previewController, commandTimeoutMs: SETUP_COMMAND_TIMEOUT_MS, logTail: SETUP_PREVIEW_LOG_TAIL }),
     waitForTurn: createTurnWaiter({
       subscribe: onSessionEvent,
