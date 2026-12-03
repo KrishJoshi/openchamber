@@ -9,9 +9,13 @@ import {
   SETUP_COMMIT_MESSAGE,
   SETUP_GIT_AUTHOR_ENV,
   SETUP_GIT_TIMEOUT_MS,
+  SETUP_MULTI_SERVICE_THRESHOLD,
+  SETUP_MULTI_SERVICE_TIMEOUT_MS,
+  SETUP_TOTAL_TIMEOUT_MS,
   SETUP_WORKTREES_DIR,
 } from './constants.ts';
 import { projectKeyOf } from './project-config.ts';
+import { composeServiceCount } from './repo-probes.ts';
 import { type CommandRunner, gitRunner } from './shell.ts';
 
 export type SetupWorktree = { branch: string; worktree: string };
@@ -75,3 +79,7 @@ export const commitSetup = async (run: CommandRunner, worktree: string): Promise
   await git(['commit', '--no-verify', '-m', SETUP_COMMIT_MESSAGE], worktree, env);
   return true;
 };
+
+export const setupWallTimeMs = (worktree: string): number => (
+  composeServiceCount(worktree) > SETUP_MULTI_SERVICE_THRESHOLD ? SETUP_MULTI_SERVICE_TIMEOUT_MS : SETUP_TOTAL_TIMEOUT_MS
+);

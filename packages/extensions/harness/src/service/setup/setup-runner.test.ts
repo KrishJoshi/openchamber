@@ -5,7 +5,7 @@ import path from 'node:path';
 import type { ServiceSessionStart } from '@openchamber/sdk';
 
 import type { SetupRecord } from '../../shared/setup-protocol.ts';
-import { SETUP_TIMED_OUT_MESSAGE } from './constants.ts';
+import { setupTimedOutMessage } from './constants.ts';
 import { SetupRunner, type Validator } from './setup-runner.ts';
 import { SetupStore } from './setup-store.ts';
 import type { SetupValidation, ValidationStep } from './setup-validator.ts';
@@ -36,7 +36,7 @@ const failingAt = (name: string, output: string): SetupValidation => {
   return { passed: false, steps: [step('manifest', true), failed], failing: failed, blocker: null, previewUrl: null };
 };
 
-type HarnessOptions = { validations: SetupValidation[]; turns?: Array<TurnOutcome | Promise<TurnOutcome>>; now?: () => number };
+type HarnessOptions = { validations: SetupValidation[]; turns?: Array<TurnOutcome | Promise<TurnOutcome>>; now?: () => number; wallTimeMs?: number };
 
 const makeRunner = (options: HarnessOptions) => {
   const dataDir = tempDir('setup-runner-data-');
@@ -47,6 +47,7 @@ const makeRunner = (options: HarnessOptions) => {
   const turns = [...(options.turns ?? [])];
   const validator: Validator = { validate: async () => validations.shift() ?? passing };
   const stopped: Array<{ target: string; removeVolumes: boolean | undefined }> = [];
+  const wallTimeFor: string[] = [];
   const runner = new SetupRunner({
     sessions: {
       start: async (input) => {
@@ -73,9 +74,12 @@ const makeRunner = (options: HarnessOptions) => {
     randomKey: () => 'abc1234',
     dataDir,
     maxRepairs: 3,
-    totalTimeoutMs: 60_000,
+    wallTimeMs: (worktree) => {
+      wallTimeFor.push(worktree);
+      return options.wallTimeMs ?? 60_000;
+    },
   });
-  return { runner, started, sent, published, dataDir, stopped };
+  return { runner, started, sent, published, dataDir, stopped, wallTimeFor };
 };
 
 const finalRecord = (published: SetupRecord[]): SetupRecord | undefined => published.at(-1);
@@ -142,7 +146,7 @@ describe('SetupRunner', () => {
     const harness = makeRunner({ validations: [], turns: ['timeout'] });
     await harness.runner.start({ projectRoot: repo });
     await harness.runner.waitForIdle();
-    expect(finalRecord(harness.published)).toMatchObject({ status: 'needs_attention', detail: SETUP_TIMED_OUT_MESSAGE });
+    expect(finalRecord(harness.published)).toMatchObject({ status: 'needs_attention', detail: setupTimedOutMessage(60_000), continuation: { reason: 'timeout', failing: null, sandboxKey: 'setupabc1234' } });
     expect(harness.sent).toHaveLength(0);
   });
 
@@ -205,5 +209,78 @@ describe('SetupRunner', () => {
     const harness = makeRunner({ validations: [] });
     const response = await harness.runner.start({ projectRoot: tempDir('not-a-repo-') });
     expect(response.state).toBe('error');
+  });
+
+  test('uses the wall-time cap for the drafted worktree', async () => {
+    const repo = createRepo(VITE_REPO, true);
+    const harness = makeRunner({ validations: [], turns: ['timeout'], wallTimeMs: 45 * 60_000 });
+    await harness.runner.start({ projectRoot: repo });
+    await harness.runner.waitForIdle();
+    const record = finalRecord(harness.published);
+    expect(harness.wallTimeFor).toEqual([record?.worktree ?? '']);
+    expect(record?.detail).toBe('Setup ran past its 45 minute limit.');
+  });
+});
+
+describe('SetupRunner.continue', () => {
+  test('after repair exhaustion, resends the failing output to the same session and worktree and finishes', async () => {
+    const repo = createRepo(VITE_REPO, true);
+    const failure = failingAt('bootstrap', 'bun install failed: EBADENGINE');
+    const harness = makeRunner({ validations: [failure, failure, failure, failure, passing] });
+    await harness.runner.start({ projectRoot: repo });
+    await harness.runner.waitForIdle();
+    const stuck = finalRecord(harness.published);
+    expect(stuck).toMatchObject({ status: 'needs_attention', continuation: { reason: 'repairs', failing: { step: 'bootstrap', output: 'bun install failed: EBADENGINE' } } });
+
+    const sentBefore = harness.sent.length;
+    const response = await harness.runner.continue({ projectRoot: repo });
+    expect(response).toMatchObject({ state: 'started', record: { status: 'pending', repairAttempts: 0, continuation: null } });
+    await harness.runner.waitForIdle();
+
+    expect(harness.started).toHaveLength(1);
+    const resumed = harness.sent.slice(sentBefore);
+    expect(resumed[0]).toMatchObject({ sessionId: 'ses_1' });
+    expect(resumed[0]?.prompt).toContain('Continue where you left off');
+    expect(resumed[0]?.prompt).toContain('bun install failed: EBADENGINE');
+    expect(resumed.at(-1)?.prompt).toContain('HarnessSetupReport');
+    const record = finalRecord(harness.published);
+    expect(record).toMatchObject({ status: 'ready', worktree: stuck?.worktree, branch: 'harness/setup', sessionId: 'ses_1', continuation: null, detail: null });
+    expect(record?.steps.map((entry) => entry.step)).toEqual(['draft', 'agent', 'manifest', 'bootstrap', 'checks', 'preview', 'commit']);
+    expect(harness.wallTimeFor).toEqual([stuck?.worktree ?? '', stuck?.worktree ?? '']);
+  });
+
+  test('after a timeout, asks the agent to carry on and validates when it replies', async () => {
+    const repo = createRepo(VITE_REPO, true);
+    const harness = makeRunner({ validations: [passing], turns: ['timeout', 'finished'] });
+    await harness.runner.start({ projectRoot: repo });
+    await harness.runner.waitForIdle();
+    expect((await harness.runner.continue({ projectRoot: repo })).state).toBe('started');
+    await harness.runner.waitForIdle();
+    expect(harness.sent[0]?.prompt).toBe('Continue where you left off. Harness will validate when you reply; tear down what you started before replying, then reply with a short summary.');
+    expect(finalRecord(harness.published)).toMatchObject({ status: 'ready', branch: 'harness/setup' });
+    expect(harness.stopped.map((entry) => entry.target)).toContain('setupabc1234');
+  });
+
+  test('a blocker or a finished setup leaves nothing to continue', async () => {
+    const repo = createRepo(VITE_REPO, true);
+    const blocked: SetupValidation = { ...failingAt('preview', 'Kiri is not available'), blocker: 'Kiri is not available' };
+    const harness = makeRunner({ validations: [blocked, passing] });
+    expect((await harness.runner.continue({ projectRoot: repo })).state).toBe('error');
+    await harness.runner.start({ projectRoot: repo });
+    await harness.runner.waitForIdle();
+    expect(finalRecord(harness.published)?.continuation).toBeNull();
+    expect(await harness.runner.continue({ projectRoot: repo })).toMatchObject({ state: 'error' });
+  });
+
+  test('re-run after a continuable failure starts fresh on a new branch', async () => {
+    const repo = createRepo(VITE_REPO, true);
+    const harness = makeRunner({ validations: [passing], turns: ['timeout'] });
+    await harness.runner.start({ projectRoot: repo });
+    await harness.runner.waitForIdle();
+    expect(finalRecord(harness.published)?.continuation).not.toBeNull();
+    await harness.runner.start({ projectRoot: repo });
+    await harness.runner.waitForIdle();
+    expect(finalRecord(harness.published)).toMatchObject({ status: 'ready', branch: 'harness/setup-2', continuation: null });
+    expect(harness.started).toHaveLength(2);
   });
 });

@@ -9,6 +9,7 @@ export const setupMessagesEn = {
   'setup.status.needs_attention': 'Needs attention',
   'setup.start': 'Set up with Harness',
   'setup.rerun': 'Re-run setup',
+  'setup.continue': 'Continue setup',
   'setup.openSession': 'Open session',
   'setup.branch': 'Branch: {branch}',
   'setup.repairs': 'Repair attempts: {count}',

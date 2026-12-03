@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import type { HarnessManifest } from '../../shared/manifest.ts';
-import { buildReportPrompt, buildSetupPrompt, type SetupPromptInput } from './setup-prompts.ts';
+import { buildContinuePrompt, buildReportPrompt, buildSetupPrompt, type SetupPromptInput } from './setup-prompts.ts';
 
 const manifest: HarnessManifest = {
   version: 1,
@@ -30,7 +30,7 @@ describe('buildSetupPrompt', () => {
     expect(text).toContain('logs --no-color --tail 100 app');
     expect(text).toContain('You have full permissions');
     expect(text).toContain('Don\'t reply until you\'ve seen it work yourself');
-    expect(text).toContain('node:22-bookworm');
+    expect(text).toContain('node:<major>-bookworm');
   });
 
   test('omits the preview section without a sandbox or a preview', () => {
@@ -55,5 +55,20 @@ describe('buildReportPrompt', () => {
     });
     expect(text).toContain('report = HarnessSetupReport("[{\\"step\\":\\"checks\\",\\"passed\\":true,\\"summary\\":\\"ran \\\\\\"lint\\\\\\"\\"}]", "http://app.x.kiri.local")');
     expect(text).toContain('```openui-lang');
+  });
+});
+
+describe('buildContinuePrompt', () => {
+  test('asks the agent to carry on when nothing failed validation yet', () => {
+    const text = buildContinuePrompt(null);
+    expect(text).toContain('Continue where you left off');
+    expect(text).toContain('Harness will validate when you reply');
+  });
+
+  test('includes the failing step output when validation had failed', () => {
+    const text = buildContinuePrompt({ step: 'preview', output: 'container exited: EBADENGINE node 22', preExisting: ['lint'] });
+    expect(text).toContain('last failed at the **preview** step');
+    expect(text).toContain('EBADENGINE node 22');
+    expect(text).toContain('can be ignored: lint');
   });
 });

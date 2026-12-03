@@ -3,6 +3,7 @@ import path from 'node:path';
 import { parse as parseYaml } from 'yaml';
 import { z } from 'zod';
 
+import { DEFAULT_PREVIEW_COMPOSE_RELPATH } from '../../shared/manifest-constants.ts';
 import { FIREBASE_CONFIG_FILE } from './database-constants.ts';
 import { EXISTING_COMPOSE_FILES } from './draft-constants.ts';
 import { parseJsonSafe, readTextSafe } from './repo-scanner.ts';
@@ -41,6 +42,13 @@ export const readExistingCompose = (repoPath: string): ExistingCompose | null =>
     if (text !== null) return { file, services: parseComposeServices(text) };
   }
   return null;
+};
+
+export const composeServiceCount = (repoPath: string): number => {
+  const preview = readTextSafe(path.join(repoPath, DEFAULT_PREVIEW_COMPOSE_RELPATH));
+  const previewCount = preview === null ? 0 : Object.keys(parseComposeServices(preview)).length;
+  const existingCount = Object.keys(readExistingCompose(repoPath)?.services ?? {}).length;
+  return Math.max(previewCount, existingCount);
 };
 
 export const readFirebaseConfig = (repoPath: string): FirebaseConfig | null => {

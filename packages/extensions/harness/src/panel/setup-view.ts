@@ -2,9 +2,9 @@ import type { HostClient } from '@openchamber/sdk';
 import { mountBadge, mountBanner, mountButton, mountEmpty, mountList, mountSpinner, mountText } from '@openchamber/sdk/ui';
 
 import type { DatabaseIsolation, DatabaseKind } from '../shared/manifest.ts';
-import { fetchSetupStatus, startSetup } from '../shared/setup-client.ts';
+import { continueSetup, fetchSetupStatus, startSetup } from '../shared/setup-client.ts';
 import { createSetupTranslator, type StepBadge } from '../shared/setup-messages.ts';
-import type { SetupRecord, SetupStepResult } from '../shared/setup-protocol.ts';
+import type { SetupRecord, SetupStartResponse, SetupStepResult } from '../shared/setup-protocol.ts';
 import { STATUS_LABELS, STATUS_TONES } from './constants.ts';
 
 type ViewState = {
@@ -27,13 +27,13 @@ export const mountSetupView = (parent: Element, host: HostClient) => {
   parent.append(root);
   const state: ViewState = { directory: null, record: null, choice: null, error: null, starting: false };
 
-  const start = async (isolation?: DatabaseIsolation): Promise<void> => {
+  const request = async (send: (directory: string) => Promise<SetupStartResponse>): Promise<void> => {
     if (!state.directory) return;
     state.starting = true;
     state.error = null;
     render();
     try {
-      const response = await startSetup(host, state.directory, isolation);
+      const response = await send(state.directory);
       state.choice = response.state === 'needs_isolation' ? response.databaseKind : null;
       if (response.state === 'started' || response.state === 'busy') state.record = response.record;
       if (response.state === 'error') state.error = response.error;
@@ -43,6 +43,9 @@ export const mountSetupView = (parent: Element, host: HostClient) => {
     state.starting = false;
     render();
   };
+
+  const start = (isolation?: DatabaseIsolation): Promise<void> => request((directory) => startSetup(host, directory, isolation));
+  const resume = (): Promise<void> => request((directory) => continueSetup(host, directory));
 
   const renderRecord = (record: SetupRecord | null): void => {
     const status = record?.status ?? 'none';
@@ -65,7 +68,15 @@ export const mountSetupView = (parent: Element, host: HostClient) => {
   const renderActions = (record: SetupRecord | null): void => {
     const pending = record?.status === 'pending';
     const label = record ? t('setup.rerun') : t('setup.start');
-    mountButton(root, { label, disabled: pending || state.starting, loading: state.starting, onClick: () => { void start(record?.databaseIsolation ?? undefined); } });
+    const continuable = record?.status === 'needs_attention' && record.continuation !== null;
+    if (continuable) mountButton(root, { label: t('setup.continue'), disabled: state.starting, loading: state.starting, onClick: () => { void resume(); } });
+    mountButton(root, {
+      label,
+      variant: continuable ? 'outline' : 'default',
+      disabled: pending || state.starting,
+      loading: state.starting && !continuable,
+      onClick: () => { void start(record?.databaseIsolation ?? undefined); },
+    });
     const sessionId = record?.sessionId;
     if (sessionId) mountButton(root, { label: t('setup.openSession'), variant: 'outline', onClick: () => { void host.openSession(sessionId); } });
   };

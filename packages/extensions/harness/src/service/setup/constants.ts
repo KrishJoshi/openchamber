@@ -1,5 +1,7 @@
 export const SETUP_MAX_REPAIR_ATTEMPTS = 3;
 export const SETUP_TOTAL_TIMEOUT_MS = 30 * 60_000;
+export const SETUP_MULTI_SERVICE_TIMEOUT_MS = 45 * 60_000;
+export const SETUP_MULTI_SERVICE_THRESHOLD = 2;
 export const SETUP_COMMAND_TIMEOUT_MS = 15 * 60_000;
 export const SETUP_GIT_TIMEOUT_MS = 120_000;
 export const SETUP_TURN_POLL_MS = 15_000;
@@ -44,7 +46,8 @@ export const CHECK_ACTIONS = {
 export const SETUP_KIRI_UNAVAILABLE_MESSAGE =
   'Kiri is not available, so the preview can\'t be verified. Open Kiri (or run `kiri engine start`), then re-run setup.';
 export const SETUP_PREVIEW_UNREGISTERED_MESSAGE = 'The Harness preview controller is not running, so the preview can\'t be verified.';
-export const SETUP_TIMED_OUT_MESSAGE = 'Setup ran past its 30 minute limit.';
+export const setupTimedOutMessage = (timeoutMs: number): string => `Setup ran past its ${Math.round(timeoutMs / 60_000)} minute limit.`;
+export const SETUP_NOTHING_TO_CONTINUE_MESSAGE = 'There is no interrupted setup to continue for this project; re-run setup instead.';
 export const SETUP_NO_CHECKS_OUTPUT = 'No check actions configured.';
 export const SETUP_PREVIEW_SKIPPED_OUTPUT = 'Manifest has no preview; skipped.';
 export const SETUP_LOGIN_SHELL_FALLBACK = '/bin/zsh';

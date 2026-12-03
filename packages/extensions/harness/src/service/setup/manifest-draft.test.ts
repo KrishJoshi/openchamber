@@ -229,4 +229,14 @@ describe('draftSetup: env and existing config', () => {
     expect(config.setupWorktree?.at(-1)).toBe('make tools');
     expect(config.projectActions?.map((action) => [action.id, action.command])).toEqual([['lint', 'npm run lint'], ['deploy', 'make deploy']]);
   });
+
+  test('drafts the node image for the Node major the app pins', () => {
+    const result = draft(createRepo({
+      'package.json': JSON.stringify({ scripts: { dev: 'next dev' }, dependencies: { next: '^15' }, engines: { node: '>=24' } }),
+      'package-lock.json': '{}',
+      '.nvmrc': '20\n',
+    }));
+    expect(parseCompose(result.files[COMPOSE]).services.app?.image).toBe('node:20-bookworm');
+    expect(result.notes).toContain('Node 20 from .nvmrc; the preview uses node:20-bookworm.');
+  });
 });

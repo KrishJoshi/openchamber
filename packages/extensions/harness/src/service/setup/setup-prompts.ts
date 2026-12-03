@@ -31,7 +31,7 @@ const CONTRACT = `## What the files mean
 - Harness runs \`kiri compose -p harness-<key> -f .harness/compose.yaml --project-directory <worktree> up -d --wait\`, so \`.:/workspace\` mounts the worktree.
 - The preview service must listen on \`0.0.0.0:<preview.port>\` inside the container. Do NOT add host \`ports:\` — kiri routes \`http://<service>.harness-<key>.<kiri domain>\` to the container.
 - Never use host-built dependencies inside the container: keep \`node_modules\` (or equivalents) on a named volume and install on container start.
-- Bun projects use the \`node:22-bookworm\` image with \`command -v bun >/dev/null || npm install -g --silent bun@1\` before install; \`oven/bun\` breaks vite, wrangler and workerd.
+- Node and Bun projects use \`node:<major>-bookworm\`, with the major the repo pins (the draft already picked it; keep it unless the app needs another). Bun projects add \`command -v bun >/dev/null || npm install -g --silent bun@1\` before install; \`oven/bun\` breaks vite, wrangler and workerd.
 - \`HARNESS_PROJECT_NAME\`, \`HARNESS_PREVIEW_HOST\`, \`HARNESS_KIRI_DOMAIN\` and \`HARNESS_PROJECT_KEY\` are set as compose interpolation variables for allowed hosts and base URLs.`;
 
 const RULES = `## Rules
@@ -91,6 +91,16 @@ export const buildRepairPrompt = (failing: ValidationStep, attempt: number, maxA
   'Reproduce it yourself (run the same command, or bring the preview stack up and read its logs), fix the cause in the config, compose file, or (only if unavoidable) the app, confirm it works, tear down what you started, then reply with a short summary. Validation re-runs automatically after your reply.',
   failing.preExisting.length > 0 ? `These checks already fail on the project root and can be ignored: ${failing.preExisting.join(', ')}.` : '',
 ].filter(Boolean).join('\n\n');
+
+export const buildContinuePrompt = (failing: Pick<ValidationStep, 'step' | 'output' | 'preExisting'> | null): string => {
+  if (!failing) return 'Continue where you left off. Harness will validate when you reply; tear down what you started before replying, then reply with a short summary.';
+  return [
+    `Continue where you left off. Harness validation last failed at the **${failing.step}** step:`,
+    `\`\`\`\n${tailText(failing.output, SETUP_FAILURE_TAIL_CHARS)}\n\`\`\``,
+    'Fix the cause, confirm it works, tear down what you started, then reply with a short summary. Harness validates when you reply.',
+    failing.preExisting.length > 0 ? `These checks already fail on the project root and can be ignored: ${failing.preExisting.join(', ')}.` : '',
+  ].filter(Boolean).join('\n\n');
+};
 
 export type ReportPromptInput = {
   passed: boolean;

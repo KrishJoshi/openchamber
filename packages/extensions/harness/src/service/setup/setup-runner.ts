@@ -1,20 +1,35 @@
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 
 import type { ServiceHost } from '@openchamber/sdk';
 
 import type { DatabaseIsolation } from '../../shared/manifest.ts';
-import type { SetupRecord, SetupStartRequest, SetupStartResponse, SetupStepResult } from '../../shared/setup-protocol.ts';
+import type {
+  SetupContinuation,
+  SetupContinueRequest,
+  SetupRecord,
+  SetupStartRequest,
+  SetupStartResponse,
+  SetupStepResult,
+} from '../../shared/setup-protocol.ts';
 import type { PreviewController } from '../preview/contract.ts';
 import { canonicalPath } from '../preview/worktrees.ts';
-import { SETUP_AGENT_KEY_PREFIX, SETUP_SECONDARY_KEY_PREFIX, SETUP_SESSION_TITLE, SETUP_TIMED_OUT_MESSAGE } from './constants.ts';
+import {
+  SETUP_AGENT_KEY_PREFIX,
+  SETUP_FAILURE_TAIL_CHARS,
+  SETUP_NOTHING_TO_CONTINUE_MESSAGE,
+  SETUP_SECONDARY_KEY_PREFIX,
+  SETUP_SESSION_TITLE,
+  setupTimedOutMessage,
+} from './constants.ts';
 import { detectDatabase } from './database-detect.ts';
 import { draftSetup } from './manifest-draft.ts';
 import { projectKeyOf } from './project-config.ts';
-import { buildRepairPrompt, buildReportPrompt, buildSetupPrompt } from './setup-prompts.ts';
+import { buildContinuePrompt, buildRepairPrompt, buildReportPrompt, buildSetupPrompt } from './setup-prompts.ts';
 import type { SetupStore } from './setup-store.ts';
-import type { SetupValidation, ValidateInput } from './setup-validator.ts';
+import type { SetupValidation, ValidateInput, ValidationStep } from './setup-validator.ts';
 import { commitSetup, createSetupWorktree, resolveRepoRoot, writeDraftFiles } from './setup-workspace.ts';
-import type { CommandRunner } from './shell.ts';
+import { type CommandRunner, tailText } from './shell.ts';
 import type { TurnWaiter } from './turn-waiter.ts';
 
 export type Validator = { validate: (input: ValidateInput) => Promise<SetupValidation> };
@@ -32,15 +47,25 @@ export type SetupRunnerDeps = {
   randomKey: () => string;
   dataDir: string;
   maxRepairs: number;
-  totalTimeoutMs: number;
+  wallTimeMs: (worktree: string) => number;
 };
 
-type Outcome = { passed: boolean; detail: string | null; previewUrl: string | null; timedOut: boolean };
+type Outcome = {
+  passed: boolean;
+  detail: string | null;
+  previewUrl: string | null;
+  timedOut: boolean;
+  continuable: boolean;
+  failing: ValidationStep | null;
+};
+
+const FAILED: Outcome = { passed: false, detail: null, previewUrl: null, timedOut: false, continuable: false, failing: null };
 
 type Job = {
   record: SetupRecord;
   steps: SetupStepResult[];
   deadline: number;
+  wallTimeMs: number;
   sandboxKey: string | null;
 };
 
@@ -57,6 +82,7 @@ const pendingRecord = (projectRoot: string, isolation: DatabaseIsolation | null,
   previewUrl: null,
   detail: null,
   repairAttempts: 0,
+  continuation: null,
   updatedAt: now,
 });
 
@@ -87,10 +113,31 @@ export class SetupRunner {
     if (database && !isolation) return { state: 'needs_isolation', databaseKind: database.kind };
     const record = pendingRecord(projectRoot, database ? isolation : null, database?.kind ?? null, this.deps.now());
     await this.save(record);
-    const job = this.execute({ record, steps: [], deadline: this.deps.now() + this.deps.totalTimeoutMs, sandboxKey: null })
-      .catch((error) => console.error(`[harness] setup for ${projectRoot} failed to finish`, error))
-      .finally(() => this.active.delete(projectRoot));
-    this.active.set(projectRoot, job);
+    const job: Job = { record, steps: [], deadline: Number.POSITIVE_INFINITY, wallTimeMs: 0, sandboxKey: null };
+    this.launch(job, () => this.prepareAndValidate(job));
+    return { state: 'started', record };
+  }
+
+  async continue(request: SetupContinueRequest): Promise<SetupStartResponse> {
+    await this.deps.store.load();
+    let projectRoot: string;
+    try {
+      projectRoot = canonicalPath(await resolveRepoRoot(this.deps.run, canonicalPath(request.projectRoot)));
+    } catch (error) {
+      return { state: 'error', error: `Not a git repository: ${error instanceof Error ? error.message : String(error)}` };
+    }
+    const previous = this.deps.store.get(projectRoot);
+    if (this.active.has(projectRoot) && previous) return { state: 'busy', record: previous };
+    const { continuation, worktree, sessionId } = previous ?? {};
+    if (!previous || previous.status !== 'needs_attention' || !continuation || !worktree || !sessionId || !existsSync(worktree)) {
+      return { state: 'error', error: SETUP_NOTHING_TO_CONTINUE_MESSAGE };
+    }
+    const steps = previous.steps.filter((entry) => entry.step === 'draft' || entry.step === 'agent');
+    const record: SetupRecord = { ...previous, status: 'pending', phase: 'Continuing', detail: null, previewUrl: null, repairAttempts: 0, continuation: null, steps, updatedAt: this.deps.now() };
+    await this.save(record);
+    const wallTimeMs = this.deps.wallTimeMs(worktree);
+    const job: Job = { record, steps, deadline: this.deps.now() + wallTimeMs, wallTimeMs, sandboxKey: continuation.sandboxKey };
+    this.launch(job, () => this.resumeAndValidate(job, continuation, worktree, sessionId));
     return { state: 'started', record };
   }
 
@@ -108,14 +155,26 @@ export class SetupRunner {
     await this.save(job.record);
   }
 
-  private async execute(job: Job): Promise<void> {
-    let outcome: Outcome = { passed: false, detail: null, previewUrl: null, timedOut: false };
+  private launch(job: Job, run: () => Promise<Outcome>): void {
+    const { projectRoot } = job.record;
+    const running = this.execute(job, run)
+      .catch((error) => console.error(`[harness] setup for ${projectRoot} failed to finish`, error))
+      .finally(() => this.active.delete(projectRoot));
+    this.active.set(projectRoot, running);
+  }
+
+  private async execute(job: Job, run: () => Promise<Outcome>): Promise<void> {
+    let outcome = FAILED;
     try {
-      outcome = await this.prepareAndValidate(job);
+      outcome = await run();
     } catch (error) {
-      outcome = { ...outcome, detail: `Setup crashed: ${error instanceof Error ? error.message : String(error)}` };
+      outcome = { ...FAILED, detail: `Setup crashed: ${error instanceof Error ? error.message : String(error)}` };
     }
     await this.finish(job, outcome);
+  }
+
+  private timedOut(job: Job, failing: ValidationStep | null = null): Outcome {
+    return { ...FAILED, detail: setupTimedOutMessage(job.wallTimeMs), timedOut: true, continuable: true, failing };
   }
 
   private async prepareAndValidate(job: Job): Promise<Outcome> {
@@ -128,6 +187,8 @@ export class SetupRunner {
     const domain = await this.deps.detectDomain();
     const draft = draftSetup({ repoPath: worktree, projectRoot, databaseIsolation: job.record.databaseIsolation, projectKey, domain });
     const written = await writeDraftFiles(worktree, draft.files);
+    job.wallTimeMs = this.deps.wallTimeMs(worktree);
+    job.deadline = this.deps.now() + job.wallTimeMs;
     job.steps.push({ step: 'draft', passed: true, summary: `Wrote ${written.join(', ')}` });
 
     const key = `${SETUP_AGENT_KEY_PREFIX}${this.deps.randomKey()}`;
@@ -145,9 +206,21 @@ export class SetupRunner {
     const { sessionId } = await this.deps.sessions.start({ prompt, directory: worktree, title: SETUP_SESSION_TITLE });
     await this.patch(job, { sessionId });
     const turn = await this.deps.waitForTurn(sessionId, job.deadline);
-    if (turn === 'timeout') return { passed: false, detail: SETUP_TIMED_OUT_MESSAGE, previewUrl: null, timedOut: true };
+    if (turn === 'timeout') return this.timedOut(job);
     job.steps.push({ step: 'agent', passed: turn === 'finished', summary: turn === 'finished' ? 'The agent finished its pass.' : 'The agent\'s turn failed; validating what it left.' });
     return this.validateWithRepairs(job, { projectRoot, worktree, secondaryKey: `${SETUP_SECONDARY_KEY_PREFIX}${key}` }, sessionId);
+  }
+
+  private async resumeAndValidate(job: Job, continuation: SetupContinuation, worktree: string, sessionId: string): Promise<Outcome> {
+    const key = job.sandboxKey ?? `${SETUP_AGENT_KEY_PREFIX}${this.deps.randomKey()}`;
+    job.sandboxKey = key;
+    await this.patch(job, { phase: 'The agent is continuing the setup' });
+    await this.deps.sessions.send(sessionId, buildContinuePrompt(continuation.failing));
+    const turn = await this.deps.waitForTurn(sessionId, job.deadline);
+    if (turn === 'timeout') return this.timedOut(job);
+    const agentStep = { step: 'agent', passed: turn === 'finished', summary: turn === 'finished' ? 'The agent finished its continued pass.' : 'The agent\'s turn failed; validating what it left.' };
+    job.steps.splice(0, job.steps.length, ...job.steps.filter((entry) => entry.step !== 'agent'), agentStep);
+    return this.validateWithRepairs(job, { projectRoot: job.record.projectRoot, worktree, secondaryKey: `${SETUP_SECONDARY_KEY_PREFIX}${key}` }, sessionId);
   }
 
   private async validateWithRepairs(job: Job, input: ValidateInput, sessionId: string): Promise<Outcome> {
@@ -159,17 +232,15 @@ export class SetupRunner {
       job.steps.splice(0, job.steps.length, ...fixed, ...validation.steps.map(({ step, passed, summary, skipped }) => ({ step, passed, summary, skipped })));
       const failing = validation.failing;
       if (validation.passed || validation.blocker || !failing) {
-        return { passed: validation.passed, detail: validation.blocker, previewUrl: validation.previewUrl, timedOut: false };
+        return { ...FAILED, passed: validation.passed, detail: validation.blocker, previewUrl: validation.previewUrl };
       }
       if (repairs >= this.deps.maxRepairs) {
-        return { passed: false, detail: `Validation still fails at the ${failing.step} step after ${repairs} repair attempts.`, previewUrl: null, timedOut: false };
+        return { ...FAILED, detail: `Validation still fails at the ${failing.step} step after ${repairs} repair attempts.`, continuable: true, failing };
       }
-      if (this.deps.now() >= job.deadline) return { passed: false, detail: SETUP_TIMED_OUT_MESSAGE, previewUrl: null, timedOut: true };
+      if (this.deps.now() >= job.deadline) return this.timedOut(job, failing);
       await this.patch(job, { phase: `The agent is repairing the ${failing.step} step (attempt ${repairs + 1} of ${this.deps.maxRepairs})`, repairAttempts: repairs + 1 });
       await this.deps.sessions.send(sessionId, buildRepairPrompt(failing, repairs + 1, this.deps.maxRepairs));
-      if (await this.deps.waitForTurn(sessionId, job.deadline) === 'timeout') {
-        return { passed: false, detail: SETUP_TIMED_OUT_MESSAGE, previewUrl: null, timedOut: true };
-      }
+      if (await this.deps.waitForTurn(sessionId, job.deadline) === 'timeout') return this.timedOut(job);
     }
   }
 
@@ -203,10 +274,20 @@ export class SetupRunner {
     const failing = job.steps.find((entry) => !entry.passed);
     const detail = outcome.passed ? null : (outcome.detail ?? (failing ? `Setup failed at the ${failing.step} step.` : 'Setup did not complete.'));
     await this.releasePreviews(job);
-    await this.patch(job, { status: outcome.passed ? 'ready' : 'needs_attention', phase: null, previewUrl: outcome.previewUrl, detail });
+    await this.patch(job, { status: outcome.passed ? 'ready' : 'needs_attention', phase: null, previewUrl: outcome.previewUrl, detail, continuation: this.continuationOf(job, outcome) });
     const { sessionId, branch } = job.record;
     if (!sessionId || outcome.timedOut) return;
     const report = buildReportPrompt({ passed: outcome.passed, branch: branch ?? '', detail, steps: job.steps, previewUrl: outcome.previewUrl });
     await this.deps.sessions.send(sessionId, report).catch((error) => console.error('[harness] setup report was not sent', error));
+  }
+
+  private continuationOf(job: Job, outcome: Outcome): SetupContinuation | null {
+    if (outcome.passed || !outcome.continuable || !job.record.sessionId || !job.record.worktree) return null;
+    const { failing } = outcome;
+    return {
+      reason: outcome.timedOut ? 'timeout' : 'repairs',
+      failing: failing ? { step: failing.step, output: tailText(failing.output, SETUP_FAILURE_TAIL_CHARS), preExisting: failing.preExisting } : null,
+      sandboxKey: job.sandboxKey,
+    };
   }
 }

@@ -8,7 +8,6 @@ import {
   APP_HEALTHCHECK_TIMING,
   BUN_BOOTSTRAP_COMMAND,
   COMPOSE_GENERATED_HEADER,
-  COMPOSE_RUNTIME_IMAGES,
   CONTAINER_DATABASE_SPECS,
   type ContainerDatabaseSpec,
   COREPACK_ENABLE_COMMAND,
@@ -20,7 +19,9 @@ import {
   HARNESS_PREVIEW_HOST_VAR,
   isContainerDatabaseKind,
   NODE_MODULES_DIR,
+  nodeRuntimeImage,
   PYTHON_INSTALL_BOOTSTRAP,
+  PYTHON_RUNTIME_IMAGE,
   PYTHON_VENV_DIR,
   RUNTIME_HEALTH_INTERPRETERS,
   SHARED_COMPOSE_RELPATH,
@@ -40,6 +41,7 @@ export type ComposeDraftInput = {
   environment: Record<string, string>;
   database: DetectedDatabase | null;
   isolation: DatabaseIsolation;
+  nodeMajor: number;
 };
 
 type Healthcheck = {
@@ -134,7 +136,7 @@ const healthcheck = (input: ComposeDraftInput): Healthcheck => {
 const appService = (input: ComposeDraftInput, withDbDependency: boolean): ComposeService => {
   const { target } = input;
   const service: ComposeService = {
-    image: COMPOSE_RUNTIME_IMAGES[target.runtime],
+    image: target.runtime === 'python' ? PYTHON_RUNTIME_IMAGE : nodeRuntimeImage(input.nodeMajor),
     working_dir: workspacePath(target.appDir),
     command: ['sh', '-lc', startScript(target)],
     volumes: [WORKSPACE_BIND_MOUNT, ...depVolumes(target).map((volume) => `${volume.name}:${volume.mount}`)],

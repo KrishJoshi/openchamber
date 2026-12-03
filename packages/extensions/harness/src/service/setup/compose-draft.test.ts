@@ -35,6 +35,7 @@ const input = (overrides: Partial<ComposeDraftInput> = {}): ComposeDraftInput =>
   environment: {},
   database: null,
   isolation: 'task',
+  nodeMajor: 22,
   ...overrides,
 });
 
@@ -134,5 +135,12 @@ describe('draftComposeFiles', () => {
     expect(app?.command).toEqual(['sh', '-lc', 'pip install -q uv && uv sync && uv run uvicorn main:app --host 0.0.0.0 --port 8000']);
     expect(app?.volumes).toEqual(['.:/workspace', 'venv:/workspace/.venv']);
     expect(app?.healthcheck).toMatchObject({ test: ['CMD', 'python', '-c', expect.any(String)] });
+  });
+
+  test('node and bun apps use the node image for the detected major; python keeps its image', () => {
+    const bun = parseCompose(draftComposeFiles(input({ nodeMajor: 24 }))['.harness/compose.yaml']).services.app;
+    expect(bun?.image).toBe('node:24-bookworm');
+    const python: PreviewTarget = { ...VITE_TARGET, framework: 'python', runtime: 'python', packageManager: null, installCommand: null, devCommand: 'uvicorn main:app' };
+    expect(parseCompose(draftComposeFiles(input({ target: python, nodeMajor: 24 }))['.harness/compose.yaml']).services.app?.image).toBe('python:3.12-slim');
   });
 });

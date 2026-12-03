@@ -1,12 +1,11 @@
 import type { NodePackageManager } from './discovery-constants.ts';
 
-export const COMPOSE_RUNTIME_IMAGES = {
-  bun: 'node:22-bookworm',
-  node: 'node:22-bookworm',
-  python: 'python:3.12-slim',
-} as const;
+export const COMPOSE_RUNTIMES = ['bun', 'node', 'python'] as const;
 
-export type ComposeRuntime = keyof typeof COMPOSE_RUNTIME_IMAGES;
+export type ComposeRuntime = (typeof COMPOSE_RUNTIMES)[number];
+
+export const PYTHON_RUNTIME_IMAGE = 'python:3.12-slim';
+export const nodeRuntimeImage = (major: number): string => `node:${major}-bookworm`;
 
 export const SHARED_COMPOSE_RELPATH = '.harness/compose.shared.yaml';
 export const COMPOSE_GENERATED_HEADER = '# Drafted by Harness setup. The preview runs it with --project-directory <worktree>.\n';

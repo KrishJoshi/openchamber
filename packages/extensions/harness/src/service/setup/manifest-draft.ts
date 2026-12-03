@@ -6,12 +6,14 @@ import { DEFAULT_PREVIEW_HEALTH_PATH, DEFAULT_PREVIEW_SERVICE, HARNESS_MANIFEST_
 import { type DatabaseIsolation, type HarnessManifest, harnessManifestSchema } from '../../shared/manifest.ts';
 import { draftAppEnv } from './app-env.ts';
 import { detectNodePackageManager, inferCommands, type InferredCommands } from './command-inferrer.ts';
-import { isContainerDatabaseKind, kiriServiceUrl, SHARED_COMPOSE_RELPATH } from './compose-constants.ts';
+import { isContainerDatabaseKind, kiriServiceUrl, nodeRuntimeImage, SHARED_COMPOSE_RELPATH } from './compose-constants.ts';
 import { draftComposeFiles } from './compose-draft.ts';
 import { PROJECT_CONFIG_RELPATH, SETUP_JSON_INDENT } from './constants.ts';
 import { type DetectedDatabase, detectDatabase } from './database-detect.ts';
 import { ENV_EXAMPLE_SUFFIX } from './discovery-constants.ts';
 import { MAX_LISTED_SERVICES } from './draft-constants.ts';
+import { DEFAULT_NODE_MAJOR } from './node-version-constants.ts';
+import { detectNodeMajor } from './node-version.ts';
 import { inferPreview, type PreviewInference, type PreviewTarget } from './preview-inference.ts';
 import { draftProjectConfig, mergeProjectConfig, parseProjectConfig } from './project-config.ts';
 import { readExistingCompose } from './repo-probes.ts';
@@ -112,6 +114,8 @@ export const draftSetup = (input: SetupDraftInput): SetupDraft => {
   if (target) {
     const appEnv = draftAppEnv(input.repoPath, target.appDir, DEFAULT_PREVIEW_SERVICE);
     notes.push(...appEnv.notes);
+    const node = target.runtime === 'python' ? null : detectNodeMajor(input.repoPath, target.appDir);
+    if (node) notes.push(node.source ? `Node ${node.major} from ${node.source}; the preview uses ${nodeRuntimeImage(node.major)}.` : `No Node version pinned in the repo; the preview uses ${nodeRuntimeImage(node.major)}.`);
     composeFiles = draftComposeFiles({
       target,
       service: DEFAULT_PREVIEW_SERVICE,
@@ -120,6 +124,7 @@ export const draftSetup = (input: SetupDraftInput): SetupDraft => {
       environment: appEnv.environment,
       database,
       isolation,
+      nodeMajor: node?.major ?? DEFAULT_NODE_MAJOR,
     });
     if (target.framework === 'next') {
       notes.push('Next dev may reject cross-origin dev requests from the kiri host; add `allowedDevOrigins: ["*.kiri.local", "*.kiri.localhost"]` to next.config if HMR/assets fail.');

@@ -4,9 +4,11 @@ import path from 'node:path';
 import { OPENCHAMBER_SERVICE_DATA_DIR, type ServiceHost } from '@openchamber/sdk';
 
 import {
+  SETUP_CONTINUE_PATH,
   SETUP_EVENT_TOPIC,
   SETUP_START_PATH,
   SETUP_STATUS_PATH,
+  setupContinueRequestSchema,
   setupStartRequestSchema,
   type SetupStartResponse,
   type SetupStatusResponse,
@@ -20,7 +22,6 @@ import {
   SETUP_MAX_REPAIR_ATTEMPTS,
   SETUP_PREVIEW_LOG_TAIL,
   SETUP_STORE_FILE,
-  SETUP_TOTAL_TIMEOUT_MS,
   SETUP_TURN_POLL_MS,
 } from './constants.ts';
 import { detectKiriDomain } from './kiri-domain.ts';
@@ -28,6 +29,7 @@ import { parseJsonSafe } from './repo-scanner.ts';
 import { SetupRunner } from './setup-runner.ts';
 import { SetupStore } from './setup-store.ts';
 import { SetupValidator } from './setup-validator.ts';
+import { setupWallTimeMs } from './setup-workspace.ts';
 import { runCommand } from './shell.ts';
 import { createTurnWaiter } from './turn-waiter.ts';
 
@@ -70,7 +72,7 @@ const runnerFor = (host: ServiceHost): SetupRunner => {
     randomKey: () => randomBytes(4).toString('hex').slice(0, 7),
     dataDir,
     maxRepairs: SETUP_MAX_REPAIR_ATTEMPTS,
-    totalTimeoutMs: SETUP_TOTAL_TIMEOUT_MS,
+    wallTimeMs: setupWallTimeMs,
   });
   return runner;
 };
@@ -85,6 +87,16 @@ export const setupRoutes: readonly Route[] = [
       const parsed = setupStartRequestSchema.safeParse(parseJsonSafe(body));
       if (!parsed.success) return badRequest('projectRoot is required');
       const response: SetupStartResponse = await runnerFor(host).start(parsed.data);
+      return { status: response.state === 'error' ? 400 : 200, body: response };
+    },
+  },
+  {
+    method: 'POST',
+    path: SETUP_CONTINUE_PATH,
+    handle: async ({ host, body }) => {
+      const parsed = setupContinueRequestSchema.safeParse(parseJsonSafe(body));
+      if (!parsed.success) return badRequest('projectRoot is required');
+      const response: SetupStartResponse = await runnerFor(host).continue(parsed.data);
       return { status: response.state === 'error' ? 400 : 200, body: response };
     },
   },
