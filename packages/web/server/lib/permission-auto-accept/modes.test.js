@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PERMISSION_MODES, isAutoAnsweringMode, isPermissionMode, toPermissionMode } from './modes.js';
+import { DEFAULT_PERMISSION_MODE, PERMISSION_MODES, isAutoAnsweringMode, isPermissionMode, permissionDefaultModeOf, toPermissionMode } from './modes.js';
 
 describe('permission modes', () => {
   it('keeps the ordered mode vocabulary', () => {
@@ -27,5 +27,13 @@ describe('permission modes', () => {
     expect(isAutoAnsweringMode('ask')).toBe(false);
     expect(isAutoAnsweringMode('safety')).toBe(true);
     expect(isAutoAnsweringMode('auto')).toBe(true);
+  });
+
+  it('defaults new sessions to auto only when the setting is absent', () => {
+    expect(DEFAULT_PERMISSION_MODE).toBe('auto');
+    expect(permissionDefaultModeOf(undefined)).toBe('auto');
+    expect(permissionDefaultModeOf(null)).toBe('auto');
+    for (const mode of PERMISSION_MODES) expect(permissionDefaultModeOf(mode)).toBe(mode);
+    for (const value of ['', 'always', true, 1, {}]) expect(permissionDefaultModeOf(value)).toBe('ask');
   });
 });

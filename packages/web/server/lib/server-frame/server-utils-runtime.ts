@@ -5,6 +5,7 @@ import { pathLooksUserConfigured, mergePathValues } from '../opencode/path-utils
 import type { Application } from '../shared/http-contracts.js';
 import type { JsonObject, JsonValue } from '../shared/json-values.js';
 import { isString } from '../shared/object-guards.js';
+import { KIRI_APP_BIN_DIRECTORY, KIRI_HOME_BIN_SEGMENTS } from './toolchain-path-constants.js';
 
 interface ServerUtilsDependencies extends Pick<OpenCodeProxyDependencies,
   'getRuntime' | 'getOpenCodeAuthHeaders' | 'buildOpenCodeUrl' | 'ensureOpenCodeApiPrefix'
@@ -175,6 +176,18 @@ export const createServerUtilsRuntime = (dependencies: ServerUtilsDependencies) 
     return existing.join(path.delimiter);
   };
 
+  const buildDarwinManagedToolchainPath = () => {
+    if (process.platform !== 'darwin') return '';
+    const candidates = [KIRI_APP_BIN_DIRECTORY, path.join(os.homedir(), ...KIRI_HOME_BIN_SEGMENTS)];
+    return candidates.filter((candidate) => {
+      try {
+        return fs.existsSync(candidate);
+      } catch {
+        return false;
+      }
+    }).join(path.delimiter);
+  };
+
   const buildAugmentedPath = () => {
     const currentPath = getEnvValue('PATH');
     const loginShellPath = getLoginShellPath();
@@ -183,7 +196,7 @@ export const createServerUtilsRuntime = (dependencies: ServerUtilsDependencies) 
     const primaryPath = currentPathLooksUserConfigured ? currentPath : loginShellPath;
     const fallbackPath = currentPathLooksUserConfigured ? loginShellPath : currentPath;
 
-    return mergePathValues(primaryPath, fallbackPath, path.delimiter);
+    return mergePathValues(mergePathValues(primaryPath, fallbackPath, path.delimiter), buildDarwinManagedToolchainPath(), path.delimiter);
   };
 
   const buildManagedOpenCodePath = () => {
@@ -191,7 +204,8 @@ export const createServerUtilsRuntime = (dependencies: ServerUtilsDependencies) 
     const loginShellPath = getLoginShellPath();
     const basePath = mergePathValues(loginShellPath || '', currentPath, path.delimiter);
 
-    return mergePathValues(basePath, buildWindowsManagedToolchainPath(), path.delimiter);
+    const toolchainPath = mergePathValues(buildWindowsManagedToolchainPath(), buildDarwinManagedToolchainPath(), path.delimiter);
+    return mergePathValues(basePath, toolchainPath, path.delimiter);
   };
 
   const parseSseDataPayload = (block: string | null | undefined) => {

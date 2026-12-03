@@ -128,7 +128,9 @@ The repository credential helper is compared with `originalUrl` without its quer
 - Returned API:
   - `setOpenCodePort(port)`
   - `waitForOpenCodePort(timeoutMs?)`
-  - `buildAugmentedPath()`
+  - `buildAugmentedPath()`: PATH for terminals, project actions and commands.
+  - `buildManagedOpenCodePath()`: PATH for the managed `opencode serve` child; login-shell PATH first, then process-only entries.
+  - Both are built on the login-shell environment snapshot (`../opencode/env-runtime.ts`, `$SHELL -lic`), so a Finder/Electron launch with a minimal PATH still sees the user's terminal PATH. On macOS both append `/Applications/Kiri.app/Contents/MacOS` and `~/.kiri/bin` when they exist (`toolchain-path-constants.ts`), so the `kiri` CLI is reachable even if the shell profile never adds it.
   - `parseSseDataPayload(block)`
   - `setupProxy(app)`
 

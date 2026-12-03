@@ -1,0 +1,48 @@
+{
+  "name": "@openchamber/builtin-harness",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "openchamber": {
+    "apiVersion": 1,
+    "id": "openchamber-builtin-harness",
+    "name": "Harness",
+    "icon": "stack",
+    "contributes": {
+      "panel": { "entry": "panel/index.html" },
+      "statusSection": { "entry": "status/index.html", "title": "Harness", "requiresProject": true },
+      "capabilities": ["prompt", "sessions", "files"],
+      "service": {
+        "entry": "service/index.js",
+        "runtime": "host",
+        "keepRunning": true,
+        "permissions": { "exec": ["kiri", "docker", "git", "sh"] }
+      },
+      "sessionEvents": {
+        "events": ["turn-started", "turn-finished", "turn-failed", "session-created", "session-archived", "session-deleted"]
+      },
+      "sessionControl": {},
+      "instructions": true,
+      "marks": true,
+      "commands": [
+        { "name": "harness-setup", "description": "Set up this project for Harness previews" }
+      ],
+      "blocks": [
+        {
+          "name": "KiriPreview",
+          "description": "Live kiri preview of a worktree: its URL, stack status and worktree path",
+          "args": ["url", "status", "worktree"],
+          "entry": "blocks/index.html",
+          "height": 120
+        },
+        {
+          "name": "HarnessSetupReport",
+          "description": "Result of the Harness project setup: steps as a JSON array or one per line, and the preview URL",
+          "args": ["steps", "url"],
+          "entry": "blocks/index.html",
+          "height": 200
+        }
+      ]
+    }
+  }
+}

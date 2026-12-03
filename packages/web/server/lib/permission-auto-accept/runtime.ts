@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { PERMISSION_MODES, isAutoAnsweringMode, isPermissionMode, toPermissionMode } from './modes.js';
+import { PERMISSION_MODES, isAutoAnsweringMode, isPermissionMode, permissionDefaultModeOf, toPermissionMode } from './modes.js';
 import { sessionParentId } from '../session-lineage.js';
 import { isJsonObject, isString } from '../event-stream/guards.js';
 import type { JsonObject, JsonValue } from '../shared/json-values.js';
@@ -61,7 +61,7 @@ export function createPermissionAutoAcceptRuntime({
   evaluatePermission = null,
   onPermissionReplied = null,
   resolveLegacyEnabledMode = async () => 'auto',
-  readDefaultMode = async () => (await readSettingsFromDiskMigrated())?.[DEFAULT_MODE_SETTINGS_KEY],
+  readDefaultMode = async () => permissionDefaultModeOf((await readSettingsFromDiskMigrated())?.[DEFAULT_MODE_SETTINGS_KEY]),
   fetchImpl = fetch,
   retryDelaysMs = RETRY_DELAYS_MS,
   requestTimeoutMs = REQUEST_TIMEOUT_MS,

@@ -23,7 +23,7 @@ Policies written before the modes stored booleans. The first read converts them 
 
 ## Default mode
 
-`permissionDefaultMode` (Settings → Sessions) is written onto each new top-level session when `session.created` arrives, and only when no policy exists for it yet: a mode the creating flow already set wins, and changing the default never reaches back into older sessions. Subagents inherit instead. `ask` writes nothing. Mode resolution waits for pending writes, so a session's first permission request sees its default. The server inside an isolated space has no such setting; it reads the default from a file the host keeps current instead (`readDefaultMode`), see "Default permission mode" in `../spaces/DOCUMENTATION.md`. The UI also writes the default for a session it creates in a space from a draft or for a `/btw` fork, which covers a space still running an older server; a mode chosen there wins as on the host.
+`permissionDefaultMode` (Settings → Sessions) defaults to `auto` (`DEFAULT_PERMISSION_MODE` in `modes.ts`) when the setting is absent; a present value that is no mode counts as `ask` (`permissionDefaultModeOf`), so a damaged setting never answers for the user. The resolved mode is written onto each new top-level session when `session.created` arrives, and only when no policy exists for it yet: a mode the creating flow already set wins, and changing the default never reaches back into older sessions. Subagents inherit instead. `ask` writes nothing. Mode resolution waits for pending writes, so a session's first permission request sees its default. The server inside an isolated space has no such setting; it reads the default from a file the host keeps current instead (`readDefaultMode`), see "Default permission mode" in `../spaces/DOCUMENTATION.md`. The UI also writes the default for a session it creates in a space from a draft or for a `/btw` fork, which covers a space still running an older server; a mode chosen there wins as on the host.
 
 ## Fork inheritance
 
@@ -70,9 +70,9 @@ For forks initiated in the VS Code UI, the shared fork action refreshes the exte
 
 ## Tests
 
-`runtime.test.js` covers restart persistence, on/off requests, the one-time conversion of pre-modes policies, the default mode on new sessions, independent fork modes and nested forks, explicit fork choices during inheritance, failed fork reads and writes, nearest explicit subagent inheritance, missing-lineage lookup (including a subagent first seen through a partial update, and a failed lookup), retry/deduplication, reconnect reconciliation, the safety net's hold and accept, and which outcomes notifications may skip.
+`runtime.test.js` covers restart persistence, on/off requests, the one-time conversion of pre-modes policies, the default mode on new sessions (including `auto` when unset), independent fork modes and nested forks, explicit fork choices during inheritance, failed fork reads and writes, nearest explicit subagent inheritance, missing-lineage lookup (including a subagent first seen through a partial update, and a failed lookup), retry/deduplication, reconnect reconciliation, the safety net's hold and accept, and which outcomes notifications may skip.
 
-`modes.test.js` covers the ordered vocabulary, invalid external values, legacy booleans and the modes that auto-answer.
+`modes.test.js` covers the ordered vocabulary, invalid external values, legacy booleans, the modes that auto-answer and the default for an absent setting.
 
 ## TypeScript boundary
 

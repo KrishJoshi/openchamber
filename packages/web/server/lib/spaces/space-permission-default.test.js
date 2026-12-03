@@ -126,8 +126,9 @@ describe('the default permission mode inside a space', () => {
 });
 
 describe('the default permission mode on the host', () => {
-  it('writes the mode from Settings, and ask for anything that is no mode', () => {
+  it('writes the mode from Settings, auto when unset, and ask for anything else that is no mode', () => {
     for (const mode of ['ask', 'safety', 'auto']) expect(permissionDefaultOf(mode)).toEqual({ mode });
-    for (const value of [undefined, null, '', 'always', true, { mode: 'auto' }]) expect(permissionDefaultOf(value)).toEqual({ mode: 'ask' });
+    for (const value of [undefined, null]) expect(permissionDefaultOf(value)).toEqual({ mode: 'auto' });
+    for (const value of ['', 'always', true, { mode: 'auto' }]) expect(permissionDefaultOf(value)).toEqual({ mode: 'ask' });
   });
 });

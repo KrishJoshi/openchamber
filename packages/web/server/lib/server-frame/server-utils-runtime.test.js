@@ -27,9 +27,9 @@ afterEach(() => {
   process.env.PATH = originalPath;
 });
 
-const createRuntime = (loginShellPath, processLike = { platform: 'linux', env: process.env }) => createServerUtilsRuntime({
-  fs,
-  os,
+const createRuntime = (loginShellPath, processLike = { platform: 'linux', env: process.env }, { fsLike = fs, osLike = os } = {}) => createServerUtilsRuntime({
+  fs: fsLike,
+  os: osLike,
   path,
   process: processLike,
   openCodeReadyGraceMs: 0,
@@ -184,5 +184,38 @@ describe('server utils runtime', () => {
       '/usr/local/bin',
       '/bin',
     ].join(path.delimiter));
+  });
+
+  describe('Kiri CLI directories on macOS', () => {
+    const home = '/Users/tester';
+    const kiriApp = '/Applications/Kiri.app/Contents/MacOS';
+    const kiriHome = path.join(home, '.kiri', 'bin');
+    const darwinRuntime = (loginShellPath, envPath, existing) => createRuntime(
+      loginShellPath,
+      { platform: 'darwin', env: { PATH: envPath } },
+      { fsLike: { ...fs, existsSync: (candidate) => existing.includes(candidate) }, osLike: { homedir: () => home } },
+    );
+
+    it('appends existing Kiri directories after the login-shell PATH for managed OpenCode and terminals', () => {
+      const runtime = darwinRuntime('/opt/homebrew/bin:/usr/bin', '/usr/bin:/bin', [kiriApp, kiriHome]);
+
+      expect(runtime.buildManagedOpenCodePath()).toBe(['/opt/homebrew/bin', '/usr/bin', '/bin', kiriApp, kiriHome].join(path.delimiter));
+      expect(runtime.buildAugmentedPath()).toBe(['/opt/homebrew/bin', '/usr/bin', '/bin', kiriApp, kiriHome].join(path.delimiter));
+    });
+
+    it('skips Kiri directories that do not exist and does not duplicate ones already on PATH', () => {
+      const runtime = darwinRuntime(`/usr/bin:${kiriHome}`, '/usr/bin', [kiriHome]);
+
+      expect(runtime.buildManagedOpenCodePath()).toBe(['/usr/bin', kiriHome].join(path.delimiter));
+    });
+
+    it('leaves PATH alone on other platforms', () => {
+      const runtime = createRuntime('/usr/bin', { platform: 'linux', env: { PATH: '/bin' } }, {
+        fsLike: { ...fs, existsSync: () => true },
+        osLike: { homedir: () => home },
+      });
+
+      expect(runtime.buildManagedOpenCodePath()).toBe(['/usr/bin', '/bin'].join(path.delimiter));
+    });
   });
 });

@@ -1614,8 +1614,15 @@ describe('the journey: the default permission mode', () => {
   it('says ask for a value that is no mode, so a damaged setting never answers for the user', async () => {
     const { journey, id, defaultMode } = await ready();
     defaultMode.writes.splice(0);
-    for (const value of [undefined, null, 'yes', true]) await journey.changePermissionDefault(value);
-    expect(defaultMode.writes).toEqual([undefined, null, 'yes', true].map(() => [id, { mode: 'ask' }]));
+    for (const value of ['yes', true]) await journey.changePermissionDefault(value);
+    expect(defaultMode.writes).toEqual(['yes', true].map(() => [id, { mode: 'ask' }]));
+  });
+
+  it('writes the default mode, auto, when the setting is absent', async () => {
+    const { journey, id, defaultMode } = await ready();
+    defaultMode.writes.splice(0);
+    for (const value of [undefined, null]) await journey.changePermissionDefault(value);
+    expect(defaultMode.writes).toEqual([undefined, null].map(() => [id, { mode: 'auto' }]));
   });
 
   it('applies changes one after the other, so a space ends with the last one', async () => {

@@ -114,6 +114,25 @@ describe('permission auto-accept runtime', () => {
     await expect(runtime.resolveSessionMode('child', '/project')).resolves.toBe('safety');
   });
 
+  it('writes auto onto a new top-level session when no default is set', async () => {
+    const { runtime, emit, getSettings } = createRuntime();
+    await runtime.load();
+    expect(getSettings().permissionDefaultMode).toBeUndefined();
+    emit({ type: 'session.created', properties: { info: { id: 'root' } } });
+    await flush();
+    await expect(runtime.resolveSessionMode('root', '/project')).resolves.toBe('auto');
+  });
+
+  it('keeps ask when the user chose it as the default', async () => {
+    const { runtime, emit, getSettings } = createRuntime();
+    await runtime.load();
+    getSettings().permissionDefaultMode = 'ask';
+    emit({ type: 'session.created', properties: { info: { id: 'root' } } });
+    await flush();
+    await expect(runtime.resolveSessionMode('root', '/project')).resolves.toBe('ask');
+    expect((await runtime.load()).modes).toEqual({});
+  });
+
   it('keeps a mode the creating flow already set over the default', async () => {
     const { runtime, emit, getSettings } = createRuntime();
     await runtime.setSessionPolicy('root', 'ask');
