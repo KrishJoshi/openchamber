@@ -1,4 +1,7 @@
 import { describe, expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
 import { Virtualizer } from '@tanstack/react-virtual';
 import {
   estimateSessionSidebarRowSize,
@@ -371,7 +374,7 @@ describe('SessionSidebarRows last layout', () => {
   // The header motion reads where the rows were from the virtualizer's
   // measurements as they stood before the rows changed. Rebuilt in place, the
   // entries nobody had read answered with the new layout's numbers
-  // (`bun-patches/@tanstack+virtual-core+3.19.6.patch`).
+  // (`bun-patches/@tanstack+virtual-core+3.19.11.patch`).
   test('measurements read before the rows changed keep their numbers', () => {
     const options = {
       count: 50,
@@ -387,5 +390,39 @@ describe('SessionSidebarRows last layout', () => {
     virtualizer.setOptions({ ...options, count: 45, estimateSize: () => 32, getItemKey: (index) => `next-${index}` });
     expect(virtualizer.getTotalSize()).toBe(45 * 32);
     expect(before[40]?.start).toBe(40 * 51);
+  });
+
+  // Bun applies a patch hunk at the line its header names without checking the
+  // context, so a header that is off by a few lines lands the change in the
+  // wrong place. That once dropped `if (lanes === 1) {` and left every
+  // measurement throwing `flat is not defined`, blanking the sidebar.
+  test('the virtual-core patch landed where its context says', () => {
+    const requireFromReactVirtual = createRequire(require.resolve('@tanstack/react-virtual'));
+    const coreEntry = requireFromReactVirtual.resolve('@tanstack/virtual-core');
+    const coreRoot = join(dirname(coreEntry), '..', '..');
+    const patch = readFileSync(join(import.meta.dir, '../../../../../../bun-patches/@tanstack+virtual-core+3.19.11.patch'), 'utf8');
+    const hunks: Array<{ file: string; block: string }> = [];
+    let file = '';
+    let lines: string[] | null = null;
+    const flush = () => {
+      if (lines) hunks.push({ file, block: lines.join('\n') });
+      lines = null;
+    };
+    for (const line of patch.split('\n')) {
+      if (line.startsWith('diff --git ')) {
+        flush();
+        file = line.split(' b/')[1] ?? '';
+      } else if (line.startsWith('@@')) {
+        flush();
+        lines = [];
+      } else if (lines && (line.startsWith(' ') || line.startsWith('+'))) {
+        lines.push(line.slice(1));
+      }
+    }
+    flush();
+    expect(hunks.length).toBeGreaterThan(0);
+    for (const { file: target, block } of hunks) {
+      expect(readFileSync(join(coreRoot, target), 'utf8')).toContain(block);
+    }
   });
 });
