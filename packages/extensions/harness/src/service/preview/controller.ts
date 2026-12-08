@@ -3,10 +3,10 @@ import path from 'node:path';
 
 import type { PreviewState, PreviewStatus } from '../../shared/preview-protocol.ts';
 import { PREVIEW_IDLE_STOP_MS, PREVIEW_LOG_TAIL_LINES, PREVIEW_LOG_TAIL_MAX } from './constants.ts';
-import type { EnsurePreviewInput, PreviewController } from './contract.ts';
+import type { EnsurePreviewInput, PreviewController, PreviewStackTarget } from './contract.ts';
 import { describeError } from './errors.ts';
 import { buildPreviewInstructions } from './instructions.ts';
-import { askKeyOf, pathKeyOf } from './kiri-compose.ts';
+import { askKeyOf, buildComposeArgs, pathKeyOf, stackProjectName } from './kiri-compose.ts';
 import type { KiriStacks, StackPlan } from './kiri-stacks.ts';
 import type { Limiter } from './limiter.ts';
 import type { ReadManifest } from './manifest-reader.ts';
@@ -170,6 +170,21 @@ export class HarnessPreviewController implements PreviewController {
     return plan ? this.deps.stacks.logs(plan, Math.min(Math.max(1, tail), PREVIEW_LOG_TAIL_MAX)) : '';
   }
 
+  async stackTarget(worktreeOrKey: string): Promise<PreviewStackTarget | null> {
+    const entry = this.find(worktreeOrKey);
+    if (!entry) return null;
+    const plan = entry.plan ?? (await this.planFor(entry).catch(() => null));
+    const projectName = plan?.projectName ?? stackProjectName(entry.key);
+    return {
+      state: snapshot(entry),
+      projectName,
+      kiriBin: this.deps.stacks.kiriBin,
+      composeArgs: plan ? buildComposeArgs(plan.target, []) : ['compose', '-p', projectName],
+      cwd: plan?.target.projectDirectory ?? entry.worktree,
+      env: plan?.env ?? {},
+    };
+  }
+
   isAvailable(): Promise<boolean> {
     return this.deps.stacks.isAvailable();
   }
@@ -249,7 +264,7 @@ export class HarnessPreviewController implements PreviewController {
   }
 
   private async planFor(entry: Entry): Promise<StackPlan | null> {
-    const read = await this.deps.readManifest(entry.worktree);
+    const read = await this.deps.readManifest(entry.worktree, entry.projectRoot);
     const preview = read.manifest?.preview;
     if (!read.manifest || !preview) {
       entry.plan = null;
@@ -262,6 +277,9 @@ export class HarnessPreviewController implements PreviewController {
       projectRoot: entry.projectRoot,
       manifest: read.manifest,
       preview,
+      source: read.source,
+      filesRoot: read.filesRoot,
+      mountHarnessDir: read.mountHarnessDir,
     });
     entry.plan = plan;
     entry.url = plan.url;

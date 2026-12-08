@@ -4,12 +4,13 @@
     {
       "id": "openchamber-builtin-harness",
       "directory": "harness",
-      "files": ["panel/index.html", "blocks/index.html", "status/index.html"],
+      "files": ["panel/index.html", "blocks/index.html", "status/index.html", "logs-page/index.html"],
       "build": [
         { "entry": "src/service/index.ts", "out": "service/index.js", "target": "node" },
         { "entry": "src/panel/main.ts", "out": "panel/main.js", "target": "browser" },
         { "entry": "src/blocks/main.ts", "out": "blocks/main.js", "target": "browser" },
-        { "entry": "src/status/main.ts", "out": "status/main.js", "target": "browser" }
+        { "entry": "src/status/main.ts", "out": "status/main.js", "target": "browser" },
+        { "entry": "src/logs-page/main.ts", "out": "logs-page/main.js", "target": "browser" }
       ]
     }
   ]

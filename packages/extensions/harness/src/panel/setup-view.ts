@@ -2,14 +2,15 @@ import type { HostClient } from '@openchamber/sdk';
 import { mountBadge, mountBanner, mountButton, mountEmpty, mountList, mountSpinner, mountText } from '@openchamber/sdk/ui';
 
 import type { DatabaseIsolation, DatabaseKind } from '../shared/manifest.ts';
-import { continueSetup, fetchSetupStatus, startSetup } from '../shared/setup-client.ts';
+import { continueSetup, fetchSetupStatus, forgetStoredSetup, saveSetupToRepo, startSetup } from '../shared/setup-client.ts';
 import { createSetupTranslator, type StepBadge } from '../shared/setup-messages.ts';
-import type { SetupRecord, SetupStartResponse, SetupStepResult } from '../shared/setup-protocol.ts';
+import type { SetupActionResponse, SetupRecord, SetupStartResponse, SetupStepResult, StoredSetupSummary } from '../shared/setup-protocol.ts';
 import { STATUS_LABELS, STATUS_TONES } from './constants.ts';
 
 type ViewState = {
   directory: string | null;
   record: SetupRecord | null;
+  stored: StoredSetupSummary | null;
   choice: DatabaseKind | null;
   error: string | null;
   starting: boolean;
@@ -25,7 +26,7 @@ const stepBadge = (step: SetupStepResult): StepBadge => {
 export const mountSetupView = (parent: Element, host: HostClient) => {
   const root = document.createElement('div');
   parent.append(root);
-  const state: ViewState = { directory: null, record: null, choice: null, error: null, starting: false };
+  const state: ViewState = { directory: null, record: null, stored: null, choice: null, error: null, starting: false };
 
   const request = async (send: (directory: string) => Promise<SetupStartResponse>): Promise<void> => {
     if (!state.directory) return;
@@ -37,6 +38,22 @@ export const mountSetupView = (parent: Element, host: HostClient) => {
       state.choice = response.state === 'needs_isolation' ? response.databaseKind : null;
       if (response.state === 'started' || response.state === 'busy') state.record = response.record;
       if (response.state === 'error') state.error = response.error;
+    } catch (error) {
+      state.error = error instanceof Error ? error.message : String(error);
+    }
+    state.starting = false;
+    render();
+  };
+
+  const act = async (send: (directory: string) => Promise<SetupActionResponse>): Promise<void> => {
+    if (!state.directory) return;
+    state.starting = true;
+    state.error = null;
+    render();
+    try {
+      const response = await send(state.directory);
+      if (response.state === 'done') state.stored = response.stored;
+      else state.error = response.error;
     } catch (error) {
       state.error = error instanceof Error ? error.message : String(error);
     }
@@ -62,7 +79,19 @@ export const mountSetupView = (parent: Element, host: HostClient) => {
     }
     const previewUrl = record?.previewUrl;
     if (previewUrl) mountText(root, { text: t('setup.preview', { url: previewUrl }), onOpenUrl: (url) => { void host.openUrl(url); } });
-    if (status === 'ready' && record?.branch) mountBanner(root, { tone: 'success', title: t('setup.pr', { branch: record.branch }) });
+    if (status === 'ready' && record?.branch && record.saveToRepo) mountBanner(root, { tone: 'success', title: t('setup.pr', { branch: record.branch }) });
+  };
+
+  const renderStored = (stored: StoredSetupSummary): void => {
+    const date = new Date(stored.savedAt).toLocaleString();
+    const detail = stored.sourceKind === 'import' && stored.sourceBranch
+      ? t('setup.stored.imported', { branch: stored.sourceBranch, date })
+      : t('setup.stored.detail', { date });
+    mountBanner(root, { tone: 'success', title: t('setup.stored'), body: detail });
+    if (stored.savedToRepo) mountText(root, { text: t('setup.stored.inRepo', { branch: stored.savedToRepo.branch }) });
+    const busy = state.starting || state.record?.status === 'pending';
+    mountButton(root, { label: t('setup.saveToRepo'), variant: 'outline', disabled: busy, onClick: () => { void act((directory) => saveSetupToRepo(host, directory)); } });
+    mountButton(root, { label: t('setup.forget'), variant: 'outline', disabled: busy, onClick: () => { void act((directory) => forgetStoredSetup(host, directory)); } });
   };
 
   const renderActions = (record: SetupRecord | null): void => {
@@ -95,7 +124,8 @@ export const mountSetupView = (parent: Element, host: HostClient) => {
       return;
     }
     renderRecord(state.record);
-    if (state.error) mountBanner(root, { tone: 'error', title: t('setup.failed'), body: state.error });
+    if (state.stored) renderStored(state.stored);
+    if (state.error) mountBanner(root, { tone: 'error', title: t('setup.actionFailed'), body: state.error });
     if (state.choice) renderChoice(state.choice);
     else renderActions(state.record);
   };
@@ -107,8 +137,8 @@ export const mountSetupView = (parent: Element, host: HostClient) => {
       return;
     }
     try {
-      const record = await fetchSetupStatus(host, directory);
-      if (state.directory === directory) state.record = record;
+      const status = await fetchSetupStatus(host, directory);
+      if (state.directory === directory) Object.assign(state, { record: status.record, stored: status.stored });
     } catch (error) {
       state.error = error instanceof Error ? error.message : String(error);
     }
@@ -118,7 +148,7 @@ export const mountSetupView = (parent: Element, host: HostClient) => {
   return {
     setDirectory: (directory: string | null): void => {
       if (directory === state.directory) return;
-      Object.assign(state, { directory, record: null, choice: null, error: null });
+      Object.assign(state, { directory, record: null, stored: null, choice: null, error: null });
       void refresh();
     },
     applyRecord: (record: SetupRecord): void => {
@@ -126,7 +156,12 @@ export const mountSetupView = (parent: Element, host: HostClient) => {
         void refresh();
         return;
       }
+      const finished = state.record.status === 'pending' && record.status !== 'pending';
       state.record = record;
+      if (finished) {
+        void refresh();
+        return;
+      }
       render();
     },
   };

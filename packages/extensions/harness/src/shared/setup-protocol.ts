@@ -5,10 +5,14 @@ import { DATABASE_ISOLATIONS, DATABASE_KINDS } from './manifest-constants.ts';
 export const SETUP_START_PATH = '/setup/start';
 export const SETUP_STATUS_PATH = '/setup/status';
 export const SETUP_CONTINUE_PATH = '/setup/continue';
+export const SETUP_SAVE_TO_REPO_PATH = '/setup/save-to-repo';
+export const SETUP_FORGET_PATH = '/setup/forget';
+export const SETUP_IMPORT_PATH = '/setup/import';
 export const SETUP_CONTINUE_REASONS = ['timeout', 'repairs'] as const;
 export const SETUP_EVENT_TOPIC = 'setup';
 export const SETUP_STATUSES = ['none', 'pending', 'ready', 'needs_attention'] as const;
-export const SETUP_STEPS = ['draft', 'agent', 'manifest', 'bootstrap', 'checks', 'preview', 'commit'] as const;
+export const SETUP_STEPS = ['draft', 'agent', 'manifest', 'bootstrap', 'checks', 'preview', 'store', 'config', 'commit'] as const;
+export const STORED_SETUP_SOURCE_KINDS = ['setup', 'import'] as const;
 
 export const setupStepResultSchema = z.object({
   step: z.string().min(1),
@@ -25,6 +29,7 @@ export const setupContinuationSchema = z.object({
 
 export const setupRecordSchema = z.object({
   projectRoot: z.string(),
+  saveToRepo: z.boolean().default(false),
   status: z.enum(SETUP_STATUSES),
   phase: z.string().nullable(),
   sessionId: z.string().nullable(),
@@ -43,9 +48,22 @@ export const setupRecordSchema = z.object({
 export const setupStartRequestSchema = z.object({
   projectRoot: z.string().trim().min(1),
   databaseIsolation: z.enum(DATABASE_ISOLATIONS).optional(),
+  saveToRepo: z.boolean().optional(),
 });
 
-export const setupContinueRequestSchema = z.object({ projectRoot: z.string().trim().min(1) });
+export const setupProjectRequestSchema = z.object({ projectRoot: z.string().trim().min(1) });
+
+export const savedToRepoSchema = z.object({ branch: z.string(), commit: z.string().nullable(), at: z.number() });
+
+export const storedSetupSummarySchema = z.object({
+  savedAt: z.number(),
+  sourceKind: z.enum(STORED_SETUP_SOURCE_KINDS),
+  sourceBranch: z.string().nullable(),
+  files: z.array(z.string()),
+  savedToRepo: savedToRepoSchema.nullable(),
+});
+
+export const setupContinueRequestSchema = setupProjectRequestSchema;
 
 export const setupStartResponseSchema = z.discriminatedUnion('state', [
   z.object({ state: z.literal('needs_isolation'), databaseKind: z.enum(DATABASE_KINDS) }),
@@ -54,7 +72,15 @@ export const setupStartResponseSchema = z.discriminatedUnion('state', [
   z.object({ state: z.literal('error'), error: z.string() }),
 ]);
 
-export const setupStatusResponseSchema = z.object({ record: setupRecordSchema.nullable() });
+export const setupStatusResponseSchema = z.object({
+  record: setupRecordSchema.nullable(),
+  stored: storedSetupSummarySchema.nullable().default(null),
+});
+
+export const setupActionResponseSchema = z.discriminatedUnion('state', [
+  z.object({ state: z.literal('done'), stored: storedSetupSummarySchema.nullable() }),
+  z.object({ state: z.literal('error'), error: z.string() }),
+]);
 
 export const setupEventSchema = z.object({ record: setupRecordSchema });
 
@@ -66,3 +92,5 @@ export type SetupContinueRequest = z.infer<typeof setupContinueRequestSchema>;
 export type SetupContinuation = z.infer<typeof setupContinuationSchema>;
 export type SetupStartResponse = z.infer<typeof setupStartResponseSchema>;
 export type SetupStatusResponse = z.infer<typeof setupStatusResponseSchema>;
+export type StoredSetupSummary = z.infer<typeof storedSetupSummarySchema>;
+export type SetupActionResponse = z.infer<typeof setupActionResponseSchema>;

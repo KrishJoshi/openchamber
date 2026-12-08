@@ -37,7 +37,7 @@ const CONTRACT = `## What the files mean
 const RULES = `## Rules
 - You have full permissions: install packages, run the checks, start containers, read logs, look things up. Debug like an engineer — reproduce, read the real error, fix, re-run.
 - Verify every setupWorktree command and check action actually works in this worktree and fix the ones that don't. Prefer config/compose-only changes; only edit app code when the compose file can't satisfy the contract, and keep app edits minimal.
-- Never deploy, push, or touch remote infrastructure. Do not commit — Harness commits for you.
+- Never deploy, push, or touch remote infrastructure. Do not commit — Harness stores the validated setup for you.
 - Don't reply until you've seen it work yourself. Tear down everything you started (\`down -v\`) before replying; Harness re-validates from scratch.
 - When you are done, reply with a short summary of what you changed and why.`;
 
@@ -104,7 +104,8 @@ export const buildContinuePrompt = (failing: Pick<ValidationStep, 'step' | 'outp
 
 export type ReportPromptInput = {
   passed: boolean;
-  branch: string;
+  committedBranch: string | null;
+  worktree: string | null;
   detail: string | null;
   steps: SetupStepResult[];
   previewUrl: string | null;
@@ -115,10 +116,19 @@ const blockArgs = (input: ReportPromptInput): string => {
   return `${JSON.stringify(JSON.stringify(steps))}, ${JSON.stringify(input.previewUrl ?? '')}`;
 };
 
+const reportOpening = (input: ReportPromptInput): string => {
+  if (!input.passed) {
+    const where = input.worktree ? ` Whatever was written is left in the setup worktree \`${input.worktree}\` so the user can inspect or continue it.` : '';
+    return `Harness validation did not pass: ${input.detail ?? 'see the steps below'}.${where}`;
+  }
+  const stored = 'Harness validated the setup independently and it passed. Harness stored it for this project, so every worktree can now run the preview without committing anything; its commands went into the user\'s OpenChamber project settings.';
+  return input.committedBranch
+    ? `${stored} It is also committed on branch \`${input.committedBranch}\`; the user opens the pull request from OpenChamber.`
+    : `${stored} This setup worktree is removed after your reply; the user can still save the setup to the repository from the Harness panel.`;
+};
+
 export const buildReportPrompt = (input: ReportPromptInput): string => [
-  input.passed
-    ? `Harness validated the setup independently and it passed. It is committed on branch \`${input.branch}\`; the user opens the pull request from OpenChamber.`
-    : `Harness validation did not pass: ${input.detail ?? 'see the steps below'}. Whatever was written is committed on branch \`${input.branch}\` so the user can inspect it.`,
+  reportOpening(input),
   'Do not change any files or run anything now. Reply once: two or three sentences summarising what the setup does and anything the user should know, then this block exactly as written:',
   `\`\`\`openui-lang\nroot = Stack([report])\nreport = HarnessSetupReport(${blockArgs(input)})\n\`\`\``,
 ].join('\n\n');

@@ -48,13 +48,22 @@ describe('buildReportPrompt', () => {
   test('hands the agent a ready-made HarnessSetupReport block with escaped steps JSON', () => {
     const text = buildReportPrompt({
       passed: true,
-      branch: 'harness/setup',
+      committedBranch: null,
+      worktree: null,
       detail: null,
       steps: [{ step: 'checks', passed: true, summary: 'ran "lint"' }],
       previewUrl: 'http://app.x.kiri.local',
     });
     expect(text).toContain('report = HarnessSetupReport("[{\\"step\\":\\"checks\\",\\"passed\\":true,\\"summary\\":\\"ran \\\\\\"lint\\\\\\"\\"}]", "http://app.x.kiri.local")');
     expect(text).toContain('```openui-lang');
+    expect(text).toContain('stored it for this project');
+    expect(text).not.toContain('committed on branch');
+  });
+
+  test('names the branch only when the user chose to save to the repo, and the worktree on failure', () => {
+    const base = { detail: 'boom', steps: [], previewUrl: null };
+    expect(buildReportPrompt({ ...base, passed: true, committedBranch: 'harness/setup-2', worktree: null })).toContain('committed on branch `harness/setup-2`');
+    expect(buildReportPrompt({ ...base, passed: false, committedBranch: null, worktree: '/data/wt' })).toContain('left in the setup worktree `/data/wt`');
   });
 });
 

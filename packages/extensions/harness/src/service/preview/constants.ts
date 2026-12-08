@@ -51,3 +51,6 @@ export const PREVIEW_MARKS = {
   stopped: { icon: 'pause-circle', tone: 'neutral', label: 'Preview idle (starts on the next turn)' },
   error: { icon: 'error-warning', tone: 'error', label: 'Preview failed' },
 } as const satisfies Record<Exclude<PreviewStatus, 'none'>, { icon: string; tone: GuestTone; label: string }>;
+
+export const HARNESS_MOUNT_FILE_NAME = 'harness-mount.yaml';
+export const COMPOSE_CONFIG_JSON_ARGS: readonly string[] = ['config', '--format', 'json'];

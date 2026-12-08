@@ -8,6 +8,15 @@ export type EnsurePreviewInput = {
   key?: string;
 };
 
+export type PreviewStackTarget = {
+  state: PreviewState;
+  projectName: string;
+  kiriBin: string;
+  composeArgs: string[];
+  cwd: string;
+  env: Record<string, string>;
+};
+
 export interface PreviewController {
   ensure(input: EnsurePreviewInput): Promise<PreviewState>;
   restart(worktreeOrKey: string): Promise<PreviewState>;
@@ -15,6 +24,7 @@ export interface PreviewController {
   get(worktreeOrKey: string): PreviewState | null;
   list(): PreviewState[];
   logs(worktreeOrKey: string, tail?: number): Promise<string>;
+  stackTarget(worktreeOrKey: string): Promise<PreviewStackTarget | null>;
   isAvailable(): Promise<boolean>;
 }
 

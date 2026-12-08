@@ -11,6 +11,7 @@ import {
   PREVIEWS_DIR_NAME,
 } from './constants.ts';
 import type { ExecFn, ExecOptions, ExecOutput } from './exec.ts';
+import { harnessMountPath, writeHarnessMount } from './harness-mount.ts';
 import {
   buildComposeArgs,
   downArgs,
@@ -30,6 +31,7 @@ import {
   type Sleep,
 } from './kiri-compose.ts';
 import { SharedDbStacks } from './kiri-shared-db.ts';
+import type { ManifestSource } from './manifest-reader.ts';
 
 export type PreviewConfig = NonNullable<HarnessManifest['preview']>;
 
@@ -39,6 +41,9 @@ export type StackSpec = {
   projectRoot: string;
   manifest: HarnessManifest;
   preview: PreviewConfig;
+  source: ManifestSource;
+  filesRoot: string;
+  mountHarnessDir: string | null;
 };
 
 export type StackPlan = {
@@ -99,8 +104,9 @@ export class KiriStacks {
     const projectKey = pathKeyOf(spec.projectRoot);
     const host = previewHostOf(spec.preview.service, projectName, domain);
     const previewDir = this.previewDir(spec.key);
-    const composeFiles = [path.resolve(spec.worktree, spec.preview.compose)];
+    const composeFiles = [path.resolve(spec.filesRoot, spec.preview.compose)];
     if (needsOverride(spec.manifest)) composeFiles.push(path.join(previewDir, PREVIEW_OVERRIDE_FILE_NAME));
+    if (spec.mountHarnessDir && existsSync(harnessMountPath(previewDir))) composeFiles.push(harnessMountPath(previewDir));
     return {
       spec,
       projectName,
@@ -125,12 +131,15 @@ export class KiriStacks {
     const shared = await this.sharedDb.prepare({
       manifest: spec.manifest,
       worktree: spec.worktree,
+      filesRoot: spec.filesRoot,
       projectRoot: spec.projectRoot,
       previewDir: plan.previewDir,
       projectKey: plan.projectKey,
       domain: plan.domain,
     });
     if (shared.error) return { ok: false, error: shared.error };
+    const mountError = await this.mountHarnessDir(plan);
+    if (mountError) return { ok: false, error: mountError };
 
     await this.compose(plan, pullArgs(), KIRI_PULL_TIMEOUT_MS);
     const up = await this.compose(plan, upArgs(), KIRI_UP_TIMEOUT_MS);
@@ -177,6 +186,15 @@ export class KiriStacks {
   async isRunning(plan: StackPlan): Promise<boolean> {
     const result = await this.compose(plan, runningServicesArgs());
     return result.exitCode === 0 && result.stdout.split('\n').some((line) => line.trim() === plan.spec.preview.service);
+  }
+
+  private async mountHarnessDir(plan: StackPlan): Promise<string | null> {
+    const harnessDir = plan.spec.mountHarnessDir;
+    if (!harnessDir) return null;
+    const options = { cwd: plan.target.projectDirectory, env: plan.env };
+    const mount = await writeHarnessMount((args, execOptions) => this.kiri(args, execOptions), { target: plan.target, previewDir: plan.previewDir, harnessDir, options });
+    if (mount.path && !plan.target.composeFiles.includes(mount.path)) plan.target.composeFiles.push(mount.path);
+    return mount.error;
   }
 
   private async migrateOnce(plan: StackPlan): Promise<string | null> {

@@ -30,6 +30,7 @@ export type KiriRun = (args: string[], options: ExecOptions) => Promise<ExecOutp
 export type SharedDbInput = {
   manifest: HarnessManifest;
   worktree: string;
+  filesRoot: string;
   projectRoot: string;
   previewDir: string;
   projectKey: string;
@@ -99,7 +100,7 @@ export class SharedDbStacks {
     const projectName = sharedProjectName(input.projectKey);
     const target = {
       projectName,
-      composeFiles: [path.join(input.worktree, SHARED_COMPOSE_RELPATH)],
+      composeFiles: [path.join(input.filesRoot, SHARED_COMPOSE_RELPATH)],
       projectDirectory: input.projectRoot,
     };
     const options: ExecOptions = {

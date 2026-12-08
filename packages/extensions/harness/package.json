@@ -11,6 +11,7 @@
     "contributes": {
       "panel": { "entry": "panel/index.html" },
       "statusSection": { "entry": "status/index.html", "title": "Harness", "requiresProject": true },
+      "page": { "entry": "logs-page/index.html", "title": "Harness logs", "mobile": true },
       "capabilities": ["prompt", "sessions", "files"],
       "service": {
         "entry": "service/index.js",

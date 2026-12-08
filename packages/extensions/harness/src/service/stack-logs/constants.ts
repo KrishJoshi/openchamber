@@ -1,0 +1,19 @@
+export const LOGS_EXEC_TIMEOUT_MS = 12_000;
+export const LOGS_PS_TIMEOUT_MS = 8_000;
+export const LOGS_GIT_TIMEOUT_MS = 3_000;
+export const LOGS_EXPORT_TIMEOUT_MS = 15_000;
+export const LOGS_SEARCH_SCAN_LINES = 10_000;
+export const LOGS_EXPORT_MAX_LINES = 50_000;
+export const LOGS_LINE_MAX_CHARS = 4_000;
+export const LOGS_RESPONSE_BUDGET_BYTES = 3_000_000;
+export const LOGS_SEARCH_MAX_CHARS = 200;
+export const LOGS_EXPORT_DIR_NAME = 'Downloads';
+export const LOGS_EXPORT_FILE_PREFIX = 'harness-logs';
+
+export const COMPOSE_PREFIX = /^([^\s|][^|]*?)\s+\|\s?(.*)$/s;
+export const DOCKER_TIMESTAMP = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2}))\s?(.*)$/s;
+export const CONTAINER_REPLICA_SUFFIX = /-\d+$/;
+export const ANSI_ESCAPE = new RegExp(`${String.fromCharCode(27)}\\[[0-?]*[ -/]*[@-~]`, 'g');
+export const SAFE_FILE_CHARS = /[^A-Za-z0-9._-]+/g;
+export const SINCE_PATTERN = /^(\d{4}-\d{2}-\d{2}T[\d:.]+(?:Z|[+-]\d{2}:\d{2})|\d+(?:\.\d+)?[smh]?)$/;
+export const SERVICE_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;

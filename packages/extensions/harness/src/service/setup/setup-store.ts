@@ -31,6 +31,10 @@ export class SetupStore {
     }
   }
 
+  all(): SetupRecord[] {
+    return [...this.records.values()];
+  }
+
   get(projectRoot: string): SetupRecord | null {
     return this.records.get(projectRoot) ?? null;
   }

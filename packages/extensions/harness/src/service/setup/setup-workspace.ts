@@ -46,7 +46,7 @@ export const createSetupWorktree = async (run: CommandRunner, projectRoot: strin
   throw new Error(`No free ${SETUP_BRANCH_BASE} branch name in ${projectRoot}`);
 };
 
-const insideRoot = (root: string, relPath: string): string => {
+export const insideRoot = (root: string, relPath: string): string => {
   const absolute = path.resolve(root, relPath);
   const relative = path.relative(root, absolute);
   if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) throw new Error(`Refusing to write outside the worktree: ${relPath}`);
@@ -78,6 +78,13 @@ export const commitSetup = async (run: CommandRunner, worktree: string): Promise
   };
   await git(['commit', '--no-verify', '-m', SETUP_COMMIT_MESSAGE], worktree, env);
   return true;
+};
+
+export const removeSetupWorktree = async (run: CommandRunner, projectRoot: string, worktree: string, branch: string | null): Promise<void> => {
+  const git = gitRunner(run);
+  if (existsSync(worktree)) await git(['worktree', 'remove', '--force', worktree], projectRoot);
+  await git(['worktree', 'prune'], projectRoot);
+  if (branch && await branchExists(run, projectRoot, branch)) await git(['branch', '-D', branch], projectRoot);
 };
 
 export const setupWallTimeMs = (worktree: string): number => (

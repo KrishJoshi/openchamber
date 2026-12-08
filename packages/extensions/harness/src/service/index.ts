@@ -4,6 +4,8 @@ import { createServiceHost } from '@openchamber/sdk';
 
 import { HEALTH_PATH, SERVICE_LOG_PREFIX } from './constants.ts';
 import { startPreviews } from './preview/index.ts';
+import { harnessDataDir, storedSetupService } from './stored-setup/instance.ts';
+import { importCommittedSetups } from './stored-setup/startup-import.ts';
 import { readBody } from './read-body.ts';
 import { createRouter, sendJson, type Route } from './router.ts';
 import { routes } from './routes/index.ts';
@@ -30,6 +32,9 @@ const router = createRouter(routes);
 void startPreviews(host, process.env).catch((cause: unknown) => {
   console.error(`${SERVICE_LOG_PREFIX} previews failed to start: ${cause instanceof Error ? cause.message : String(cause)}`);
 });
+void importCommittedSetups(storedSetupService(host), harnessDataDir()).catch((cause: unknown) => {
+  console.error(`${SERVICE_LOG_PREFIX} importing committed setups failed: ${describe(cause)}`);
+}).then(() => storedSetupService(host).dropAllRepoDuplicates());
 
 const dispatch = async (route: Route, req: http.IncomingMessage, res: http.ServerResponse, query: URLSearchParams) => {
   try {

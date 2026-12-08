@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { PREVIEW_PATHS, type PreviewState } from '../../shared/preview-protocol.ts';
 import type { Route, RouteResult } from '../router.ts';
 import { PREVIEW_ROUTE_SETTLE_MS } from './constants.ts';
+import { storedSetupService } from '../stored-setup/instance.ts';
 import { getPreviewController, getWorktreeResolver } from './contract.ts';
 import { describeError } from './errors.ts';
 import { canonicalPath } from './worktrees.ts';
@@ -76,7 +77,7 @@ export const previewRoutes: readonly Route[] = [
   {
     method: 'POST',
     path: PREVIEW_PATHS.ensure,
-    handle: async ({ body }) => {
+    handle: async ({ host, body }) => {
       const input = readBody(ensureBodySchema, body);
       if ('failure' in input) return input.failure;
       const worktree = canonicalPath(input.data.worktree);
@@ -84,6 +85,8 @@ export const previewRoutes: readonly Route[] = [
       const resolved = input.data.projectRoot ? null : await getWorktreeResolver().resolve(worktree);
       const projectRoot = input.data.projectRoot ?? resolved?.projectRoot;
       if (!projectRoot) return badRequest(`${worktree} is not inside a git repository`);
+      await storedSetupService(host).dropRepoDuplicates(projectRoot)
+        .catch((cause: unknown) => console.error(`[harness] dropping the repository's duplicate setup commands failed: ${describeError(cause)}`));
       try {
         const work = inBackground('preview ensure', getPreviewController().ensure({ worktree: resolved?.worktree ?? worktree, projectRoot, key }));
         const settled = await settleWithin(work);

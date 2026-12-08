@@ -54,3 +54,5 @@ export const SETUP_LOGIN_SHELL_FALLBACK = '/bin/zsh';
 export const SETUP_LOGIN_SHELL_TIMEOUT_MS = 5_000;
 export const PATH_MARKER_START = '__HARNESS_PATH_START__';
 export const PATH_MARKER_END = '__HARNESS_PATH_END__';
+export const SETUP_REPORT_WAIT_MS = 5 * 60_000;
+export const SETUP_CONFIG_SAVED_SUMMARY = 'Saved the worktree commands and actions to your OpenChamber project settings (not the repository).';

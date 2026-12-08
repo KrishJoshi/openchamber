@@ -14,10 +14,13 @@ import type {
 } from '../../shared/setup-protocol.ts';
 import type { PreviewController } from '../preview/contract.ts';
 import { canonicalPath } from '../preview/worktrees.ts';
+import type { StoredSetupService } from '../stored-setup/stored-setup-service.ts';
 import {
   SETUP_AGENT_KEY_PREFIX,
+  SETUP_CONFIG_SAVED_SUMMARY,
   SETUP_FAILURE_TAIL_CHARS,
   SETUP_NOTHING_TO_CONTINUE_MESSAGE,
+  SETUP_REPORT_WAIT_MS,
   SETUP_SECONDARY_KEY_PREFIX,
   SETUP_SESSION_TITLE,
   setupTimedOutMessage,
@@ -28,7 +31,8 @@ import { projectKeyOf } from './project-config.ts';
 import { buildContinuePrompt, buildRepairPrompt, buildReportPrompt, buildSetupPrompt } from './setup-prompts.ts';
 import type { SetupStore } from './setup-store.ts';
 import type { SetupValidation, ValidateInput, ValidationStep } from './setup-validator.ts';
-import { commitSetup, createSetupWorktree, resolveRepoRoot, writeDraftFiles } from './setup-workspace.ts';
+import { readSetupOutput } from './setup-output.ts';
+import { commitSetup, createSetupWorktree, removeSetupWorktree, resolveRepoRoot, writeDraftFiles } from './setup-workspace.ts';
 import { type CommandRunner, tailText } from './shell.ts';
 import type { TurnWaiter } from './turn-waiter.ts';
 
@@ -41,6 +45,7 @@ export type SetupRunnerDeps = {
   run: CommandRunner;
   createValidator: () => Validator;
   preview: () => Pick<PreviewController, 'stop'> | null;
+  stored: Pick<StoredSetupService, 'persist'>;
   waitForTurn: TurnWaiter;
   detectDomain: () => Promise<string>;
   now: () => number;
@@ -69,8 +74,11 @@ type Job = {
   sandboxKey: string | null;
 };
 
-const pendingRecord = (projectRoot: string, isolation: DatabaseIsolation | null, databaseKind: SetupRecord['databaseKind'], now: number): SetupRecord => ({
+type PendingInput = { projectRoot: string; isolation: DatabaseIsolation | null; databaseKind: SetupRecord['databaseKind']; saveToRepo: boolean; now: number };
+
+const pendingRecord = ({ projectRoot, isolation, databaseKind, saveToRepo, now }: PendingInput): SetupRecord => ({
   projectRoot,
+  saveToRepo,
   status: 'pending',
   phase: 'Starting',
   sessionId: null,
@@ -111,7 +119,13 @@ export class SetupRunner {
     const database = detectDatabase(projectRoot);
     const isolation = request.databaseIsolation ?? previous?.databaseIsolation ?? null;
     if (database && !isolation) return { state: 'needs_isolation', databaseKind: database.kind };
-    const record = pendingRecord(projectRoot, database ? isolation : null, database?.kind ?? null, this.deps.now());
+    const record = pendingRecord({
+      projectRoot,
+      isolation: database ? isolation : null,
+      databaseKind: database?.kind ?? null,
+      saveToRepo: request.saveToRepo ?? false,
+      now: this.deps.now(),
+    });
     await this.save(record);
     const job: Job = { record, steps: [], deadline: Number.POSITIVE_INFINITY, wallTimeMs: 0, sandboxKey: null };
     this.launch(job, () => this.prepareAndValidate(job));
@@ -244,17 +258,40 @@ export class SetupRunner {
     }
   }
 
-  private async commit(job: Job, outcome: Outcome): Promise<Outcome> {
+  private async commit(job: Job): Promise<string | null> {
     const { worktree, branch } = job.record;
+    if (!worktree) return null;
+    const committed = await commitSetup(this.deps.run, worktree);
+    job.steps.push({ step: 'commit', passed: true, summary: committed ? `Committed on ${branch}.` : 'Nothing to commit.' });
+    return committed ? branch : null;
+  }
+
+  private async storeSetup(job: Job, outcome: Outcome): Promise<Outcome> {
+    const { worktree, projectRoot } = job.record;
     if (!worktree) return outcome;
     try {
-      const committed = await commitSetup(this.deps.run, worktree);
-      job.steps.push({ step: 'commit', passed: true, summary: committed ? `Committed on ${branch}.` : 'Nothing to commit.' });
+      const output = await readSetupOutput(this.deps.run, projectRoot, worktree);
+      const committedBranch = job.record.saveToRepo ? await this.commit(job) : null;
+      const savedToRepo = committedBranch ? { branch: committedBranch, commit: null, at: this.deps.now() } : null;
+      const { personalError } = await this.deps.stored.persist({ projectRoot, ...output, databaseIsolation: job.record.databaseIsolation, savedToRepo });
+      job.steps.push({ step: 'store', passed: true, summary: `Stored ${Object.keys(output.files).length} setup file(s) in Harness.` });
+      job.steps.push({ step: 'config', passed: personalError === null, summary: personalError ?? SETUP_CONFIG_SAVED_SUMMARY });
       return outcome;
     } catch (error) {
-      const detail = `Committing the setup branch failed: ${error instanceof Error ? error.message : String(error)}`;
-      job.steps.push({ step: 'commit', passed: false, summary: detail });
-      return { ...outcome, passed: false, detail: outcome.detail ?? detail };
+      const detail = `Storing the setup failed: ${error instanceof Error ? error.message : String(error)}`;
+      job.steps.push({ step: 'store', passed: false, summary: detail });
+      return { ...outcome, passed: false, detail };
+    }
+  }
+
+  private async removeWorktree(job: Job): Promise<void> {
+    const { projectRoot, worktree, branch } = job.record;
+    if (!worktree) return;
+    try {
+      await removeSetupWorktree(this.deps.run, projectRoot, worktree, branch);
+      await this.patch(job, { worktree: null, branch: null });
+    } catch (error) {
+      console.error(`[harness] removing the setup worktree ${worktree} failed`, error);
     }
   }
 
@@ -270,15 +307,29 @@ export class SetupRunner {
   }
 
   private async finish(job: Job, initial: Outcome): Promise<void> {
-    const outcome = await this.commit(job, initial);
+    const outcome = initial.passed ? await this.storeSetup(job, initial) : initial;
     const failing = job.steps.find((entry) => !entry.passed);
     const detail = outcome.passed ? null : (outcome.detail ?? (failing ? `Setup failed at the ${failing.step} step.` : 'Setup did not complete.'));
     await this.releasePreviews(job);
     await this.patch(job, { status: outcome.passed ? 'ready' : 'needs_attention', phase: null, previewUrl: outcome.previewUrl, detail, continuation: this.continuationOf(job, outcome) });
-    const { sessionId, branch } = job.record;
-    if (!sessionId || outcome.timedOut) return;
-    const report = buildReportPrompt({ passed: outcome.passed, branch: branch ?? '', detail, steps: job.steps, previewUrl: outcome.previewUrl });
-    await this.deps.sessions.send(sessionId, report).catch((error) => console.error('[harness] setup report was not sent', error));
+    const { sessionId, branch, worktree, saveToRepo } = job.record;
+    const removable = outcome.passed && !saveToRepo;
+    if (sessionId && !outcome.timedOut) {
+      const report = buildReportPrompt({
+        passed: outcome.passed,
+        committedBranch: outcome.passed && saveToRepo ? branch : null,
+        worktree: outcome.passed ? null : worktree,
+        detail,
+        steps: job.steps,
+        previewUrl: outcome.previewUrl,
+      });
+      const sent = await this.deps.sessions.send(sessionId, report).then(() => true, (error) => {
+        console.error('[harness] setup report was not sent', error);
+        return false;
+      });
+      if (sent && removable) await this.deps.waitForTurn(sessionId, this.deps.now() + SETUP_REPORT_WAIT_MS);
+    }
+    if (removable) await this.removeWorktree(job);
   }
 
   private continuationOf(job: Job, outcome: Outcome): SetupContinuation | null {

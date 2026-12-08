@@ -1,28 +1,11 @@
 import type { HostClient } from '@openchamber/sdk';
 import { mountBadge, mountBanner, mountButton, mountText } from '@openchamber/sdk/ui';
 
-import type { MessageKey } from '../i18n/messages/en.ts';
 import type { Translate } from '../i18n/index.ts';
+import { openLogsFor } from './logs-target.ts';
 import { fetchPreviewLogs, findPreviewFor, postPreviewAction } from './preview-client.ts';
-import { PREVIEW_EVENT_TOPIC, PREVIEW_STARTING_POLL_MS, type PreviewState, type PreviewStatus } from './preview-protocol.ts';
-
-type Tone = 'neutral' | 'success' | 'info' | 'error';
-
-const STATUS_TONES = {
-  none: 'neutral',
-  starting: 'info',
-  running: 'success',
-  stopped: 'neutral',
-  error: 'error',
-} as const satisfies Record<PreviewStatus, Tone>;
-
-const STATUS_LABELS = {
-  none: 'preview.status.none',
-  starting: 'preview.status.starting',
-  running: 'preview.status.running',
-  stopped: 'preview.status.stopped',
-  error: 'preview.status.error',
-} as const satisfies Record<PreviewStatus, MessageKey>;
+import { PREVIEW_EVENT_TOPIC, PREVIEW_STARTING_POLL_MS, type PreviewState } from './preview-protocol.ts';
+import { PREVIEW_STATUS_LABELS, PREVIEW_STATUS_TONES } from './preview-status.ts';
 
 const LOG_TAIL_LINES = 200;
 const LOGS_MAX_HEIGHT = '240px';
@@ -96,7 +79,7 @@ export const mountPreviewCard = (parent: Element, host: HostClient, t: Translate
       return;
     }
     const status = current?.status ?? 'none';
-    mountBadge(body, { label: t(STATUS_LABELS[status]), tone: STATUS_TONES[status] });
+    mountBadge(body, { label: t(PREVIEW_STATUS_LABELS[status]), tone: PREVIEW_STATUS_TONES[status] });
     if (current?.url) {
       mountText(body, { text: `${t('preview.url')}: [${current.url}](${current.url})`, onOpenUrl: (url) => { void host.openUrl(url); } });
     } else if (!current) {
@@ -114,6 +97,8 @@ export const mountPreviewCard = (parent: Element, host: HostClient, t: Translate
       if (stoppable) mountButton(actions, { label: t('preview.stop'), size: 'xs', variant: 'ghost', disabled: busy, onClick: () => { void runAction('stop'); } });
     }
     if (current) {
+      const preview = current;
+      mountButton(actions, { label: t('logs.open'), size: 'xs', variant: 'outline', onClick: () => { void openLogsFor(host, preview, t); } });
       mountButton(actions, {
         label: logsView.hidden ? t('preview.logs.show') : t('preview.logs.hide'),
         size: 'xs',

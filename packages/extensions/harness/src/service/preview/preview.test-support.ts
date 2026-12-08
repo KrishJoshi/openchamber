@@ -8,7 +8,7 @@ import { HarnessPreviewController } from './controller.ts';
 import type { ExecFn, ExecOptions, ExecOutput } from './exec.ts';
 import { KiriStacks } from './kiri-stacks.ts';
 import { createLimiter } from './limiter.ts';
-import { readWorktreeManifest } from './manifest-reader.ts';
+import { type ReadManifest, readWorktreeManifest } from './manifest-reader.ts';
 import { PreviewReconciler } from './reconciler.ts';
 import { PreviewStore } from './store.ts';
 import { PreviewSurfaces, type PreviewHostApi } from './surfaces.ts';
@@ -44,15 +44,21 @@ export const porcelain = (root: string, linked: string[]): string => [
   ...linked.flatMap((dir, index) => [`worktree ${dir}`, 'HEAD b', `branch refs/heads/wt-${index}`, '']),
 ].join('\n');
 
-export type SetupOptions = { manifest?: Record<string, JsonValue>; respond?: Respond; fetchStatus?: number; isManaged?: (worktree: string) => boolean };
+export type SetupOptions = {
+  manifest?: Record<string, JsonValue> | null;
+  respond?: Respond;
+  fetchStatus?: number;
+  isManaged?: (worktree: string) => boolean;
+  readManifest?: (dataDir: string) => ReadManifest;
+};
 
 export const setup = (options?: SetupOptions) => {
   const dataDir = makeTempDir();
   const root = makeTempDir();
   const wtA = makeTempDir();
   const wtB = makeTempDir();
-  const manifest = options?.manifest ?? PREVIEW_MANIFEST;
-  for (const dir of [root, wtA, wtB]) writeManifest(dir, manifest);
+  const manifest = options?.manifest === undefined ? PREVIEW_MANIFEST : options.manifest;
+  if (manifest) for (const dir of [root, wtA, wtB]) writeManifest(dir, manifest);
   const linked = [wtA, wtB];
   const calls: ExecCall[] = [];
   const exec: ExecFn = async (bin, args, execOptions) => {
@@ -98,7 +104,7 @@ export const setup = (options?: SetupOptions) => {
     }),
     surfaces: new PreviewSurfaces(host),
     store: new PreviewStore(dataDir),
-    readManifest: readWorktreeManifest,
+    readManifest: options?.readManifest?.(dataDir) ?? readWorktreeManifest,
     limiter: createLimiter(2),
     now: () => clock.now,
     idleStopMs: IDLE_MS,
