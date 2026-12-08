@@ -52,6 +52,7 @@ import { guestGenerateResults, lateGenerateResult, type GenerateOwner } from '@/
 import { selectProvidersForDirectory, useConfigStore } from '@/stores/useConfigStore';
 import { guestNavigationEffects } from '@/lib/guests/navigation';
 import { openGuestFrameSurface } from './openGuestFrameSurface';
+import { guestPageMayOpenHere, openGuestPage } from '@/lib/guests/open-page';
 import { openGuestUrl } from '@/lib/guests/open-url';
 import { isVSCodeRuntime } from '@/lib/desktop';
 import { isMobileSurfaceRuntime } from '@/lib/runtimeSurface';
@@ -235,6 +236,7 @@ export const PluginPane: React.FC<PluginPaneProps> = ({
   const pageColors = usePageColors();
   const typography = useHostTypography();
   const device = useHostDevice();
+  const pageOpensHere = guest ? guestPageMayOpenHere(guest) : false;
   const ready = React.useMemo<HostReadyContext>(() => {
     const features: NonNullable<HostReadyContext['features']> = { openSessionAnchor: true };
     if (guest?.storageId && globalThis.indexedDB) features.deviceStorage = true;
@@ -244,6 +246,7 @@ export const PluginPane: React.FC<PluginPaneProps> = ({
     if (!headless) features.lateGenerateResults = true;
     if (!headless && canCaptureGuestMicrophone()) features.microphone = true;
     if (!isVSCodeRuntime()) features.sessionLinks = true;
+    if (!headless && pageOpensHere) features.openPage = true;
     return {
     theme: {
       mode: currentTheme.metadata.variant === 'dark' ? 'dark' : 'light',
@@ -298,7 +301,7 @@ export const PluginPane: React.FC<PluginPaneProps> = ({
     features,
     device,
     };
-  }, [block, connection, currentTheme, device, pageColors, readableColors, typography, directory, guest?.backgroundEntry, guest?.storageId, headless, item, locale, oauthStatus, onStatusControls, popover, popoverHost, baseSessionSnapshot, surface]);
+  }, [block, connection, currentTheme, device, pageColors, readableColors, typography, directory, guest?.backgroundEntry, guest?.storageId, headless, item, locale, oauthStatus, onStatusControls, pageOpensHere, popover, popoverHost, baseSessionSnapshot, surface]);
   const hostState = React.useMemo<HostReadyContext>(() => ({ ...ready, session: sessionSnapshot }), [ready, sessionSnapshot]);
 
   const fileEditorEntry = surface === 'file' && fileEditor
@@ -722,6 +725,7 @@ export const PluginPane: React.FC<PluginPaneProps> = ({
           !isVSCodeRuntime() && !isMobileSurfaceRuntime(),
         ),
         openSurface: (mode, options) => openGuestFrameSurface(mode, directoryRef.current || effectiveDirectoryRef.current || null, activeGuest, options),
+        openPage: (pageItem) => openGuestPage(activeGuest, pageItem),
         writeClipboard: async (text) => {
           const result = await copyTextToClipboard(text);
           return result.ok;

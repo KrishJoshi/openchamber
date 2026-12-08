@@ -11,8 +11,9 @@ import type { PlatformPath } from 'node:path';
 import type { JsonObject, JsonValue } from '../magic-prompts/runtime.js';
 import type { StorageSwitch } from '../project-context/contracts.js';
 import type { DiscoveredLoop, LoopDefinition } from '../scheduled-tasks/loops.js';
-import type { ScheduledTask, ScheduledTaskExecution, ScheduledTaskInput, ScheduledTaskSchedule, ScheduledTaskState, ScheduledTaskStatePatch, ScheduledWorktreeCleanup, SharedProjectDocument, SharedProjectRead } from './contracts.js';
+import type { PersonalSetupChange, ScheduledTask, ScheduledTaskExecution, ScheduledTaskInput, ScheduledTaskSchedule, ScheduledTaskState, ScheduledTaskStatePatch, ScheduledWorktreeCleanup, SharedProjectDocument, SharedProjectRead } from './contracts.js';
 
+import { personalSetupChangeToStored } from './personal-setup-change.js';
 import { resolvePlansDirectory } from './plans-directory.js';
 import { projectConfigFileStemOf, projectPathFromId } from './project-id.js';
 import { MAX_TASK_NAME_LENGTH, MAX_TASK_PROMPT_LENGTH, assertTaskTextWithinLimits } from './task-text-limits.js';
@@ -1121,6 +1122,13 @@ export const createProjectConfigRuntime = (deps: ProjectConfigDependencies) => {
     });
   };
 
+  const changePersonalProjectSetup = async (projectID: string, change: PersonalSetupChange) => withProjectWriteLock(projectID, async () => {
+    const existing = await readRawProjectConfigFromDisk(projectID);
+    const merged: SharedProjectDocument = { ...existing, ...personalSetupChangeToStored(projectSetupViewOf(existing), change) };
+    await writeRawProjectConfigToDisk(projectID, merged);
+    return mergedProjectSetupOf(projectID, merged);
+  });
+
   const updateSharedProjectSetup = async (projectID: string | undefined, patch: SharedProjectDocument) => (
     withProjectWriteLock(projectID, async () => {
       const personalRaw = await readRawProjectConfigFromDisk(projectID);
@@ -1193,6 +1201,7 @@ export const createProjectConfigRuntime = (deps: ProjectConfigDependencies) => {
   return {
     readProjectSetup,
     updateProjectSetup,
+    changePersonalProjectSetup,
     updateSharedProjectSetup,
     readSharedProjectFile,
     updateSharedProjectEntry,

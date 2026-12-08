@@ -12,6 +12,9 @@ import {
   SERVICE_INSTRUCTIONS_MAX,
   SERVICE_MARK_TEXT_MAX,
   SERVICE_MARK_URL_MAX,
+  SERVICE_PROJECT_ACTIONS_MAX,
+  SERVICE_PROJECT_COMMAND_MAX,
+  SERVICE_PROJECT_COMMANDS_MAX,
   SERVICE_PROMPT_MAX,
   SERVICE_STATUS_MESSAGE_MAX,
   type ServiceHostCalls,
@@ -35,6 +38,31 @@ const markInput = z.object({
     url: z.string().trim().max(SERVICE_MARK_URL_MAX).refine(isHttpsUrl).optional(),
   }).strict().nullable(),
 }).strict() satisfies z.ZodType<ServiceHostCalls['marks.set']['input']>;
+
+const projectCommand = z.string().trim().min(1).max(SERVICE_PROJECT_COMMAND_MAX);
+const projectCommands = z.array(projectCommand).max(SERVICE_PROJECT_COMMANDS_MAX);
+const projectAction = z.object({
+  id: shortText,
+  name: shortText,
+  command: projectCommand,
+  icon: shortText.optional(),
+  autoOpenUrl: z.boolean().optional(),
+  openUrl: z.string().trim().max(SERVICE_MARK_URL_MAX).optional(),
+}).strict();
+
+const projectSetupUpdateInput = z.object({
+  directory,
+  add: z.object({
+    setupWorktree: projectCommands,
+    setupWorktreeWait: z.boolean().optional(),
+    teardownWorktree: projectCommands,
+    projectActions: z.array(projectAction).max(SERVICE_PROJECT_ACTIONS_MAX),
+  }).strict(),
+  remove: z.object({
+    commands: z.array(projectCommand).max(SERVICE_PROJECT_COMMANDS_MAX * 2),
+    actionIds: z.array(shortText).max(SERVICE_PROJECT_ACTIONS_MAX * 2),
+  }).strict(),
+}).strict() satisfies z.ZodType<ServiceHostCalls['projects.updateSetup']['input']>;
 
 export const serviceHostCallSchema = z.discriminatedUnion('method', [
   z.object({
@@ -89,6 +117,7 @@ export const serviceHostCallSchema = z.discriminatedUnion('method', [
     method: z.literal('providerAccounts.activate'),
     input: z.object({ providerId: shortText, accountId: shortText, expectedActiveAccountId: shortText.optional() }).strict(),
   }).strict(),
+  z.object({ method: z.literal('projects.updateSetup'), input: projectSetupUpdateInput }).strict(),
 ]);
 
 export const mentionItemSchema = z.object({

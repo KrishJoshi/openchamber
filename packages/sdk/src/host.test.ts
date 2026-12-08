@@ -1198,6 +1198,19 @@ describe('connectHost resolve and badge', () => {
     }
   });
 
+  test('openPage posts its own page request with an optional item', async () => {
+    const frame = createFrame();
+    const host = connectHost({ target: frame });
+    const item = { providerId: 'tasks-demo', id: 'logs:1', title: 'Logs', url: '/repo', data: { worktree: '/repo' } };
+    const calls = [host.openPage(), host.openPage({ item })].map((call) => call.catch(() => undefined));
+    try {
+      expect(frame.posted.flatMap((message) => message.type === 'open-page' ? [message.payload] : [])).toEqual([{}, { item }]);
+    } finally {
+      host.dispose();
+      await Promise.all(calls);
+    }
+  });
+
   test('setHeight sends whole pixels within the wire range', async () => {
     const parent = createFrame();
     const guest = createFrame();

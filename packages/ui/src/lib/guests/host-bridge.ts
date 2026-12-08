@@ -68,6 +68,7 @@ type HostBridgeEffects = {
   toast: (request: ToastRequest) => void;
   openUrl: (url: string) => Promise<boolean>;
   openSurface: (mode: ContextPanelMode, options?: OpenSurfaceOptions) => GuestOpenSurfaceResult | Promise<GuestOpenSurfaceResult>;
+  openPage: (item: GuestItem | null) => GuestOpenSurfaceResult;
   writeClipboard: (text: string) => Promise<boolean>;
   compose: (text: string, mode: 'replace' | 'append') => void;
   attach: (issue: AttachIssueRequest) => void;
@@ -322,6 +323,10 @@ export const answerGuestMessage = async (
         return errorResult(message.id, 'A tab can only be selected in Project Knowledge.');
       }
       const opened = await effects.openSurface(surfaceId, options);
+      return opened.ok ? okResult(message.id) : errorResult(message.id, opened.message, opened.code);
+    }
+    case 'open-page': {
+      const opened = effects.openPage(message.payload.item ?? null);
       return opened.ok ? okResult(message.id) : errorResult(message.id, opened.message, opened.code);
     }
     case 'clipboard-write': {

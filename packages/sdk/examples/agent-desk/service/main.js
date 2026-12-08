@@ -158,6 +158,9 @@ var createServiceHost = ({ env }) => {
     providerAccounts: {
       list: () => call("providerAccounts.list", {}).then(({ providers }) => providers),
       activate: (input) => call("providerAccounts.activate", input)
+    },
+    projects: {
+      updateSetup: (input) => call("projects.updateSetup", input)
     }
   };
 };

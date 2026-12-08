@@ -16,6 +16,7 @@ import type { createOpenChamberControlService } from '../openchamber-control/ser
 import type { SessionControlExecute, SessionReadAction } from '../openchamber-control/contracts.js';
 import type { createGuestInstructions } from './instructions.js';
 import type { createGuestMarks } from './marks.js';
+import type { createProjectConfigRuntime } from '../projects/project-config.js';
 import { ProviderAccountsError, type createProviderAccounts } from './provider-accounts.js';
 import { hasErrorMessage } from './input-guards.js';
 
@@ -31,6 +32,10 @@ export interface ServiceHostApiOptions {
   setConfigurationNote: (guestId: string, message: string | null) => void;
   marks: Pick<ReturnType<typeof createGuestMarks>, 'set'>;
   providerAccounts: Pick<ReturnType<typeof createProviderAccounts>, 'list' | 'activate'>;
+  projectSetup: {
+    projectIdOf: (directory: string) => Promise<string | null>;
+    change: ReturnType<typeof createProjectConfigRuntime>['changePersonalProjectSetup'];
+  };
   guestIdOfToken?: (token: string) => string | null;
   now?: () => number;
 }
@@ -69,6 +74,7 @@ const lastUserPrompt = async (control: ServiceHostControl, sessionId: string) =>
 const SERVICE_EVENT_CHARS_PER_SECOND = 256_000;
 const SERVICE_PROMPTS_PER_HOUR = 60;
 const SERVICE_STATUS_CHANGES_PER_MINUTE = 30;
+const SERVICE_PROJECT_SETUP_CHANGES_PER_MINUTE = 30;
 
 const typeName = z.string().regex(/^[A-Za-z]{1,64}$/);
 const upstreamFailureSchema = z.object({
@@ -83,7 +89,7 @@ const providerAccountsFailureReason = (error: Error) => {
   return `OpenCode ${_tag ?? name}${status === undefined ? '' : ` (status ${status})`}`;
 };
 
-export const createServiceHostApi = ({ listGuests, control, instructions, readSettings, emitToFrames, setConfigurationNote, marks, providerAccounts, guestIdOfToken = guestIdOfServiceToken, now = Date.now }: ServiceHostApiOptions) => {
+export const createServiceHostApi = ({ listGuests, control, instructions, readSettings, emitToFrames, setConfigurationNote, marks, providerAccounts, projectSetup, guestIdOfToken = guestIdOfServiceToken, now = Date.now }: ServiceHostApiOptions) => {
   const emitWindows = new Map<string, { startedAt: number; count: number; chars: number }>();
 
   const underRateLimit = (guestId: string, chars: number) => {
@@ -123,6 +129,7 @@ export const createServiceHostApi = ({ listGuests, control, instructions, readSe
   const mayPrompt = budget(SERVICE_PROMPTS_PER_HOUR, 60 * 60 * 1000);
   const mayChangeStatus = budget(SERVICE_STATUS_CHANGES_PER_MINUTE, 60 * 1000);
   const mayChangeMarks = budget(SERVICE_MARK_RATE_MAX, 60 * 1000);
+  const mayChangeProjectSetup = budget(SERVICE_PROJECT_SETUP_CHANGES_PER_MINUTE, 60 * 1000);
   const serviceEnded = () => fail(401, 'HANDLE_UNKNOWN', 'This service is no longer running.');
   const disabled = () => fail(403, 'DISABLED', 'The extension is paused or not approved.');
   const tooManyPrompts = () => fail(429, 'TOO_MANY_PROMPTS', `A service sends at most ${SERVICE_PROMPTS_PER_HOUR} prompts an hour.`);
@@ -224,6 +231,20 @@ export const createServiceHostApi = ({ listGuests, control, instructions, readSe
         if (outcome === 'full') return fail(409, 'TOO_MANY_MARKS', `A service holds at most ${SERVICE_MARKS_MAX} marks; remove one first.`);
         return ok({ saved: true });
       }
+      case 'projects.updateSetup': {
+        const refused = needs(guest, 'service');
+        if (refused) return refused;
+        if (!mayChangeProjectSetup(guest.id)) return fail(429, 'TOO_MANY_EVENTS', `A service changes project setup at most ${SERVICE_PROJECT_SETUP_CHANGES_PER_MINUTE} times a minute.`);
+        const projectId = await projectSetup.projectIdOf(input.directory);
+        if (!projectId) return fail(404, 'PROJECT_NOT_FOUND', 'That folder is not a project in OpenChamber.');
+        try {
+          await projectSetup.change(projectId, { add: input.add, remove: input.remove });
+        } catch (error) {
+          console.warn('[service-host] projects.updateSetup failed:', hasErrorMessage(error) ? error.message : error);
+          return fail(500, 'PROJECT_SETUP_FAILED', 'OpenChamber could not save the project setup.');
+        }
+        return ok({ saved: true, projectId });
+      }
       case 'providerAccounts.list':
       case 'providerAccounts.activate': {
         const refused = needs(guest, 'providerAccounts');
@@ -281,7 +302,7 @@ type ServiceHostUiEvent =
 
 export const registerServiceHostApi = ({
   dataDir, broadcast, ...options
-}: Pick<ServiceHostApiOptions, 'control' | 'instructions' | 'marks' | 'providerAccounts'> & {
+}: Pick<ServiceHostApiOptions, 'control' | 'instructions' | 'marks' | 'providerAccounts' | 'projectSetup'> & {
   dataDir: string;
   broadcast: (event: ServiceHostUiEvent) => void;
 }) => {

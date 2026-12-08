@@ -13,6 +13,7 @@ import type { ContextZone, ContextZonePlacement, MovedZoneViews } from '@/lib/wo
 import type { WorkStatusPanelSectionId } from '@/components/chat/work-status/sections';
 import type { CommentLocationRequest } from '@/lib/commentLocation';
 import type { StateCreator } from 'zustand';
+import type { GuestItem } from '@openchamber/sdk';
 
 export type PendingDiffScope = 'working' | 'staged' | 'turn' | 'branch' | 'commit' | 'pr';
 
@@ -168,6 +169,7 @@ export interface UIStore {
   isSourceBoardOpen: boolean;
   isOverviewOpen: boolean;
   openGuestPageId: string | null;
+  openGuestPageItem: GuestItem | null;
   worktreesPageProjectId: string | null;
   spacesPageProjectId: string | null;
   isSettingsDialogOpen: boolean;
@@ -440,7 +442,7 @@ export interface UIStore {
   setUsageStatsPageOpen: (open: boolean) => void;
   setSourceBoardOpen: (open: boolean) => void;
   setOverviewOpen: (open: boolean) => void;
-  setOpenGuestPage: (id: string | null) => void;
+  setOpenGuestPage: (id: string | null, item?: GuestItem | null) => void;
   setWorktreesPageProjectId: (projectId: string | null) => void;
   setSpacesPageProjectId: (projectId: string | null) => void;
   closeMainSurfaces: () => void;

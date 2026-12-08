@@ -322,6 +322,7 @@ const readyPayloadSchema = z.object({
     microphone: z.literal(true).optional(),
     sessionLinks: z.literal(true).optional(),
     openSessionAnchor: z.literal(true).optional(),
+    openPage: z.literal(true).optional(),
   }).optional(),
   device: deviceContextSchema.optional(),
 });
@@ -720,6 +721,12 @@ export const guestMessageSchema = z.discriminatedUnion('type', [
     payload: z.object({
       sha: z.string().regex(GUEST_COMMIT_SHA),
     }),
+  }),
+  z.object({
+    ...envelope,
+    type: z.literal('open-page'),
+    id: z.string().min(1),
+    payload: z.object({ item: guestItemSchema.optional() }),
   }),
   z.object({
     ...envelope,

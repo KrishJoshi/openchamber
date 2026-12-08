@@ -198,7 +198,7 @@ export type HostReadyContext = {
   block?: GuestBlockCall;
   popover?: GuestPopoverContext;
   features?: GuestSessionLinkFeatures & Partial<Record<
-    'deviceStorage' | 'statusControls' | 'popovers' | 'lateGenerateResults' | 'microphone' | 'openSessionAnchor', true
+    'deviceStorage' | 'statusControls' | 'popovers' | 'lateGenerateResults' | 'microphone' | 'openSessionAnchor' | 'openPage', true
   >>;
   device?: HostDevice;
 };
@@ -624,6 +624,7 @@ export type GuestGenerateMessage = GuestCall<'generate', GenerateRequest>;
 export type GuestBadgeMessage = GuestCall<'badge', BadgeRequest>;
 export type GuestResizeMessage = GuestCall<'resize', ResizeRequest>;
 export type GuestOpenCommitMessage = GuestCall<'open-commit', OpenCommitRequest>;
+export type GuestOpenPageMessage = GuestCall<'open-page', { item?: GuestItem }>;
 export type GuestOpenWalkthroughMessage = GuestCall<'open-walkthrough', OpenWalkthroughRequest>;
 export type GuestStatusControlsMessage = GuestCall<'status-controls', { controls: GuestStatusControl[] }>;
 export type GuestPopoverOpenMessage = GuestCall<'popover-open', GuestPopoverRequest>;
@@ -681,6 +682,7 @@ export type GuestMessage =
   | GuestBadgeMessage
   | GuestResizeMessage
   | GuestOpenCommitMessage
+  | GuestOpenPageMessage
   | GuestOpenWalkthroughMessage
   | GuestStatusControlsMessage
   | GuestPopoverOpenMessage

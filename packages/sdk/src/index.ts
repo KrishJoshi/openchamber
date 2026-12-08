@@ -217,6 +217,9 @@ export {
   SERVICE_MARK_RATE_MAX,
   SERVICE_MARK_TEXT_MAX,
   SERVICE_MARK_URL_MAX,
+  SERVICE_PROJECT_ACTIONS_MAX,
+  SERVICE_PROJECT_COMMAND_MAX,
+  SERVICE_PROJECT_COMMANDS_MAX,
   SERVICE_PROMPT_MAX,
   SERVICE_SCHEDULE_CRON_MAX,
   SERVICE_SCHEDULE_IDLE_MS,
@@ -253,6 +256,7 @@ export type {
   ServiceSessionStarted,
   ServiceSessionStatus, ServiceSessionStopped,
   ServiceProviderAccount, ServiceProviderAccounts, ServiceProviderAccountActivation, ServiceProviderAccountActivationResult,
+  ServiceProjectAction, ServiceProjectSetupUpdate, ServiceProjectSetupUpdated,
 } from './service-host.ts';
 export {
   GUEST_WAITS_MAX,
@@ -401,7 +405,7 @@ export {
 } from './popover.ts';
 export type { GuestPopoverAnchor, GuestPopoverClosedEvent, GuestPopoverContext, GuestPopoverRequest, GuestPopoverSide } from './popover.ts';
 export { GUEST_COMMIT_SHA, GUEST_WALKTHROUGH_BASE_MAX, isGuestCommitSha, PROJECT_KNOWLEDGE_TABS } from './navigation.ts';
-export type { OpenCommitRequest, OpenSurfaceOptions, OpenWalkthroughRequest, ProjectKnowledgeTab } from './navigation.ts';
+export type { OpenCommitRequest, OpenPageOptions, OpenSurfaceOptions, OpenWalkthroughRequest, ProjectKnowledgeTab } from './navigation.ts';
 export type { GuestSessionLinkMessage, GuestSessionUnlinkMessage, SessionLinkRequest, SessionUnlinkRequest } from './session-links.ts';
 export {
   clampAttachRequest,
@@ -449,6 +453,7 @@ export type {
   GuestBadgeMessage,
   GuestResizeMessage,
   GuestOpenCommitMessage,
+  GuestOpenPageMessage,
   GuestOpenWalkthroughMessage,
   GuestStatusControlsMessage,
   GuestPopoverAnchorMessage,

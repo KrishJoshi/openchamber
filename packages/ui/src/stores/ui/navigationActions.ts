@@ -216,9 +216,9 @@ export const createNavigationActions: UIStoreSlice<
       : { spacesPageProjectId: null });
   },
 
-  setOpenGuestPage: (id) => {
-    set(id ? { openGuestPageId: id, isScheduledTasksDialogOpen: false, isArchivePageOpen: false, isIntegrationsCatalogOpen: false, isUsageStatsPageOpen: false, isSourceBoardOpen: false, isOverviewOpen: false, worktreesPageProjectId: null, spacesPageProjectId: null, runOverviewKey: null }
-      : { openGuestPageId: null });
+  setOpenGuestPage: (id, item = null) => {
+    set(id ? { openGuestPageId: id, openGuestPageItem: item, isScheduledTasksDialogOpen: false, isArchivePageOpen: false, isIntegrationsCatalogOpen: false, isUsageStatsPageOpen: false, isSourceBoardOpen: false, isOverviewOpen: false, worktreesPageProjectId: null, spacesPageProjectId: null, runOverviewKey: null }
+      : { openGuestPageId: null, openGuestPageItem: null });
   },
 
   closeMainSurfaces: () => {

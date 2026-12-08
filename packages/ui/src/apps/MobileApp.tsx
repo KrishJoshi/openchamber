@@ -198,6 +198,7 @@ const MobileShell: React.FC<{ onActiveConnectionDeleted: () => void }> = ({ onAc
     setWorkspaceTab(shownMobileWorkspaceTabs(mobileWorkspaceTabOrder, mobileWorkspaceHiddenTabs, extensionTabs)[0]);
   }, [extensionTabs, workspaceTab]);
   const openGuestPageId = useUIStore((state) => state.openGuestPageId);
+  const guestPageItem = useUIStore((state) => state.openGuestPageItem);
   const guestPages = useGuestPages();
   const guestPage = guestPages.find((guest) => guest.id === openGuestPageId) ?? null;
   React.useEffect(() => {
@@ -684,7 +685,7 @@ const MobileShell: React.FC<{ onActiveConnectionDeleted: () => void }> = ({ onAc
           >
             <ErrorBoundary>
               <React.Suspense fallback={null}>
-                <PluginPane key={guestPage.id} mode={pluginModeFromId(guestPage.id)} surface="page" />
+                <PluginPane key={guestPage.id} mode={pluginModeFromId(guestPage.id)} surface="page" item={guestPageItem} />
               </React.Suspense>
             </ErrorBoundary>
           </MobileFullscreenSurface>

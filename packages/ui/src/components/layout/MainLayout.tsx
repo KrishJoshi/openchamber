@@ -120,6 +120,7 @@ export const MainLayout: React.FC = () => {
     const isSpaceApplyDialogOpen = useSpacesStore((state) => state.applyDialog !== null);
     const isSpaceSetupOutputDialogOpen = useSpacesStore((state) => state.setupOutputDialog !== null);
     const openGuestPageId = useUIStore((state) => state.openGuestPageId);
+    const guestPageItem = useUIStore((state) => state.openGuestPageItem);
     const guestPages = useGuestPages();
     const guestPage = guestPages.find((guest) => guest.id === openGuestPageId);
     React.useEffect(() => {
@@ -217,7 +218,7 @@ export const MainLayout: React.FC = () => {
                                             <ErrorBoundary><OnDemand needed={Boolean(worktreesPageProjectId)} load={loadWorktreesView} onFailure={closeMainSurfaces} /></ErrorBoundary>
                                             {isSpacesPageOpen ? <ErrorBoundary><OnDemand needed load={loadSpacesView} onFailure={closeMainSurfaces} /></ErrorBoundary> : null}
                                             {guestPage && <div className="absolute inset-0 z-10 bg-background">
-                                                <ErrorBoundary><PluginPane mode={`plugin:${guestPage.id}`} surface="page" item={null}
+                                                <ErrorBoundary><PluginPane mode={`plugin:${guestPage.id}`} surface="page" item={guestPageItem}
                                                     onDismiss={() => useUIStore.getState().setOpenGuestPage(null)} /></ErrorBoundary>
                                             </div>}
                                         </main>

@@ -184,6 +184,7 @@ import { createOutboundHandles } from './lib/source-control/outbound-handles.js'
 import { createNotificationChannelAccounts, notificationChannelsPersistPath } from './lib/notifications/channel-accounts.js';
 import { createExtensionNotificationChannels } from './lib/notifications/extension-channels.js';
 import { createProjectConfigRuntime } from './lib/projects/project-config.js';
+import { createProjectIdOfDirectory } from './lib/projects/project-of-directory.js';
 import { ensureChatsDir, migrateLegacyUserDirs } from './lib/data-dir-migration.js';
 import { createProjectContextRuntime } from './lib/project-context/runtime.js';
 import { createAgentMemoryRuntime } from './lib/agent-memory/runtime.js';
@@ -2151,6 +2152,14 @@ registerServiceHostApi({
     dismissOpenForms: (sessionID) => openChamberControlService.dismissOpenForms(sessionID),
   },
   instructions: guestInstructions,
+  projectSetup: {
+    projectIdOf: createProjectIdOfDirectory({
+      listProjects: async () => sanitizeProjectList((await readSettingsFromDiskMigrated()).projects),
+      realpath: (target) => fsPromises.realpath(target),
+      path,
+    }),
+    change: (projectId, change) => projectConfigRuntime.changePersonalProjectSetup(projectId, change),
+  },
   marks: {
     set: (...args) => {
       const outcome = guestMarks.set(...args);

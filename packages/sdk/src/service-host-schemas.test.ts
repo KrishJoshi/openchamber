@@ -3,7 +3,7 @@ import { describe, expect, test } from 'bun:test';
 import type { JsonValue } from './contract.ts';
 import { GUEST_TONES } from './manifest.ts';
 import { serviceHostCallSchema } from './service-host-schemas.ts';
-import { SERVICE_HOST_METHODS, SERVICE_MARK_TEXT_MAX, SERVICE_MARK_URL_MAX } from './service-host.ts';
+import { SERVICE_HOST_METHODS, SERVICE_MARK_TEXT_MAX, SERVICE_MARK_URL_MAX, SERVICE_PROJECT_COMMAND_MAX, SERVICE_PROJECT_COMMANDS_MAX } from './service-host.ts';
 
 describe('marks.set', () => {
   const mark = { icon: 'close-circle', tone: 'error', text: '2 tests failed in auth.spec.ts' };
@@ -106,5 +106,41 @@ describe('marks.set', () => {
       { href: 'https://ci.example' },
     ];
     for (const url of urls) expect(parse({ target: { sessionId: 's' }, mark: { ...mark, url } }).success, JSON.stringify(url)).toBe(false);
+  });
+});
+
+describe('projects.updateSetup', () => {
+  const input = {
+    directory: '/repo',
+    add: {
+      setupWorktree: ['harness setup'],
+      setupWorktreeWait: true,
+      teardownWorktree: ['harness down'],
+      projectActions: [{ id: 'harness-preview', name: 'Preview', command: 'harness preview', autoOpenUrl: true, openUrl: 'http://localhost:3000' }],
+    },
+    remove: { commands: ['old setup'], actionIds: ['old'] },
+  };
+  const parse = (value: JsonValue) => serviceHostCallSchema.safeParse({ method: 'projects.updateSetup', input: value });
+
+  test('is a call the host knows, and takes a change with or without the wait flag', () => {
+    expect(SERVICE_HOST_METHODS).toContain('projects.updateSetup');
+    expect(parse(input).success).toBe(true);
+    expect(parse({ ...input, add: { setupWorktree: [], teardownWorktree: [], projectActions: [] } }).success).toBe(true);
+  });
+
+  test('refuses a change the host would have to guess at', () => {
+    const hostile: JsonValue[] = [
+      { ...input, directory: '' },
+      { ...input, projectId: 'p' },
+      { directory: '/repo', add: input.add },
+      { ...input, add: { ...input.add, setupWorktree: [''] } },
+      { ...input, add: { ...input.add, setupWorktree: ['x'.repeat(SERVICE_PROJECT_COMMAND_MAX + 1)] } },
+      { ...input, add: { ...input.add, setupWorktree: Array.from({ length: SERVICE_PROJECT_COMMANDS_MAX + 1 }, (_, index) => `c${index}`) } },
+      { ...input, add: { ...input.add, createWorktreeCommand: 'x' } },
+      { ...input, add: { ...input.add, projectActions: [{ id: 'a', name: 'A', command: 'a', runIn: 'parent' }] } },
+      { ...input, add: { ...input.add, projectActions: [{ id: 'a', name: 'A' }] } },
+      { ...input, remove: { commands: [] } },
+    ];
+    for (const value of hostile) expect(parse(value).success, JSON.stringify(value)).toBe(false);
   });
 });

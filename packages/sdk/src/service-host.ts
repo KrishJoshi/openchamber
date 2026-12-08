@@ -116,6 +116,30 @@ export type ServiceProviderAccountActivationResult = {
   provider: ServiceProviderAccounts;
 };
 
+export const SERVICE_PROJECT_COMMANDS_MAX = 50;
+export const SERVICE_PROJECT_COMMAND_MAX = 4_000;
+export const SERVICE_PROJECT_ACTIONS_MAX = 50;
+
+export type ServiceProjectAction = {
+  id: string;
+  name: string;
+  command: string;
+  icon?: string;
+  autoOpenUrl?: boolean;
+  openUrl?: string;
+};
+export type ServiceProjectSetupUpdate = {
+  directory: string;
+  add: {
+    setupWorktree: string[];
+    setupWorktreeWait?: boolean;
+    teardownWorktree: string[];
+    projectActions: ServiceProjectAction[];
+  };
+  remove: { commands: string[]; actionIds: string[] };
+};
+export type ServiceProjectSetupUpdated = { saved: true; projectId: string };
+
 export type ServiceHostCalls = {
   'sessions.start': { input: ServiceSessionStart; result: ServiceSessionStarted };
   'sessions.send': { input: { sessionId: string; prompt: string }; result: ServiceSessionSent };
@@ -132,6 +156,7 @@ export type ServiceHostCalls = {
   'marks.set': { input: { target: ServiceMarkTarget; mark: ServiceMark | null }; result: { saved: true } };
   'providerAccounts.list': { input: Record<string, never>; result: { providers: ServiceProviderAccounts[] } };
   'providerAccounts.activate': { input: ServiceProviderAccountActivation; result: ServiceProviderAccountActivationResult };
+  'projects.updateSetup': { input: ServiceProjectSetupUpdate; result: ServiceProjectSetupUpdated };
 };
 
 export type ServiceHostMethod = keyof ServiceHostCalls;
@@ -140,7 +165,7 @@ export const SERVICE_HOST_METHODS = [
   'sessions.start', 'sessions.send', 'sessions.retry', 'sessions.status', 'sessions.lastReply',
   'sessions.stop', 'sessions.answerPermission', 'sessions.answerForm',
   'instructions.set', 'panels.emit', 'settings.read', 'status.set', 'marks.set',
-  'providerAccounts.list', 'providerAccounts.activate',
+  'providerAccounts.list', 'providerAccounts.activate', 'projects.updateSetup',
 ] as const satisfies readonly ServiceHostMethod[];
 
 export class ServiceHostError extends Error {
@@ -176,6 +201,9 @@ export type ServiceHost = {
   providerAccounts: {
     list: () => Promise<ServiceProviderAccounts[]>;
     activate: (input: ServiceProviderAccountActivation) => Promise<ServiceProviderAccountActivationResult>;
+  };
+  projects: {
+    updateSetup: (input: ServiceProjectSetupUpdate) => Promise<ServiceProjectSetupUpdated>;
   };
 };
 
@@ -222,6 +250,9 @@ export const createServiceHost = ({ env }: { env: ServiceHostEnv }): ServiceHost
     providerAccounts: {
       list: () => call('providerAccounts.list', {}).then(({ providers }) => providers),
       activate: (input) => call('providerAccounts.activate', input),
+    },
+    projects: {
+      updateSetup: (input) => call('projects.updateSetup', input),
     },
   };
 };

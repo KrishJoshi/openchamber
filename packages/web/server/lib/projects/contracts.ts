@@ -61,6 +61,16 @@ export interface StoredProjectSetupPatch {
   projectPath?: string;
 }
 
+export interface PersonalSetupChange {
+  add: {
+    setupWorktree: string[];
+    setupWorktreeWait?: boolean | undefined;
+    teardownWorktree: string[];
+    projectActions: Array<Pick<ProjectAction, 'id' | 'name' | 'command'> & { icon?: string | undefined; autoOpenUrl?: boolean | undefined; openUrl?: string | undefined }>;
+  };
+  remove: { commands: string[]; actionIds: string[] };
+}
+
 export interface WorktreeSetupInput {
   setupWorktree: string[];
   trust: { trusted: boolean };

@@ -176,11 +176,11 @@ describe('parseHostMessage', () => {
       channel: OPENCHAMBER_SDK_CHANNEL,
       v: OPENCHAMBER_SDK_API_VERSION,
       type: 'ready',
-      payload: { ...readyPayload, features: { statusControls: true, openSessionAnchor: true, futureCapability: true } },
+      payload: { ...readyPayload, features: { statusControls: true, openSessionAnchor: true, openPage: true, futureCapability: true } },
     });
     expect(message?.type).toBe('ready');
     if (message?.type !== 'ready') throw new Error('Expected ready snapshot');
-    expect(message.payload.features).toEqual({ statusControls: true, openSessionAnchor: true });
+    expect(message.payload.features).toEqual({ statusControls: true, openSessionAnchor: true, openPage: true });
   });
 
   test('keeps the device a ready describes and strips keys it does not know', () => {
@@ -998,6 +998,13 @@ describe('actions, commands, and badge wire shapes', () => {
       expect(parseGuestMessage({ ...envelope, type: 'open-walkthrough', id: 'w-1', payload: { base } })).toBeNull();
     }
     expect(parseGuestMessage({ ...envelope, type: 'open-walkthrough', id: 'w-1', payload: {} })).toBeNull();
+  });
+
+  test('accepts open-page with or without an item and drops a malformed item', () => {
+    const item = { providerId: 'tasks-demo', id: 'logs:1', title: 'Logs', url: '/repo' };
+    expect(parseGuestMessage({ ...envelope, type: 'open-page', id: 'p-1', payload: {} })).toMatchObject({ payload: {} });
+    expect(parseGuestMessage({ ...envelope, type: 'open-page', id: 'p-1', payload: { item } })).toMatchObject({ payload: { item } });
+    expect(parseGuestMessage({ ...envelope, type: 'open-page', id: 'p-1', payload: { item: { id: '' } } })).toBeNull();
   });
 
   test('open-surface accepts a long manifest ID including its plugin prefix', () => {

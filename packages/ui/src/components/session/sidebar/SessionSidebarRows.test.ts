@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { Virtualizer } from '@tanstack/react-virtual';
 import {
   estimateSessionSidebarRowSize,
@@ -400,7 +401,7 @@ describe('SessionSidebarRows last layout', () => {
     const requireFromReactVirtual = createRequire(require.resolve('@tanstack/react-virtual'));
     const coreEntry = requireFromReactVirtual.resolve('@tanstack/virtual-core');
     const coreRoot = join(dirname(coreEntry), '..', '..');
-    const patch = readFileSync(join(import.meta.dir, '../../../../../../bun-patches/@tanstack+virtual-core+3.19.11.patch'), 'utf8');
+    const patch = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../../../../../../bun-patches/@tanstack+virtual-core+3.19.11.patch'), 'utf8');
     const hunks: Array<{ file: string; block: string }> = [];
     let file = '';
     let lines: string[] | null = null;

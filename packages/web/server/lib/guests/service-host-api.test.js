@@ -1,6 +1,7 @@
 import { EventEmitter } from 'node:events';
 import os from 'node:os';
 import path from 'node:path';
+import fsPromises, { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
 import { createLimitFailoverRuntime } from '../limit-failover/runtime.js';
@@ -11,6 +12,8 @@ import { enterpriseBlockedCapabilities } from './enterprise.js';
 import { createGuestMarks } from './marks.js';
 import { createProviderAccounts, registerProviderAccountRoutes } from './provider-accounts.js';
 import { createServiceHostApi } from './service-host-api.js';
+import { createProjectConfigRuntime } from '../projects/project-config.js';
+import { createProjectIdOfDirectory } from '../projects/project-of-directory.js';
 
 const row = (overrides = {}) => ({
   id: 'desk',
@@ -685,5 +688,69 @@ describe('sidebar marks', () => {
     expect(await pending).toMatchObject({ status: 401, body: { error: { code: 'HANDLE_UNKNOWN' } } });
     running = true;
     expect(marks.list('desk')).toEqual([]);
+  });
+});
+
+describe('project setup', () => {
+  const roots = [];
+  afterEach(async () => {
+    await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+  });
+
+  const projectHarness = async (guest = row()) => {
+    const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'oc-service-project-setup-')));
+    roots.push(root);
+    const repo = path.join(root, 'repo');
+    await mkdir(repo);
+    await mkdir(path.join(root, 'projects'));
+    const runtime = createProjectConfigRuntime({ fsPromises, path, projectsDirPath: path.join(root, 'projects') });
+    const file = runtime.resolveProjectConfigPath('proj_1');
+    await writeFile(file, JSON.stringify({
+      'setup-worktree': ['bun install', 'old setup'],
+      teardownWorktree: ['old down'],
+      projectActions: [{ id: 'old', name: 'Old', command: 'old', icon: null }],
+      scheduledTasks: [],
+    }));
+    const projectIdOf = createProjectIdOfDirectory({ listProjects: async () => [{ id: 'proj_1', path: repo }], realpath, path });
+    const projectSetup = { projectIdOf, change: vi.fn((projectId, change) => runtime.changePersonalProjectSetup(projectId, change)) };
+    const { call } = harness(guest, { projectSetup });
+    return { call, projectSetup, root, repo, read: async () => JSON.parse(await readFile(file, 'utf8')) };
+  };
+
+  const update = (directory) => ({
+    directory,
+    add: {
+      setupWorktree: ['harness setup'],
+      setupWorktreeWait: true,
+      teardownWorktree: ['harness down'],
+      projectActions: [{ id: 'harness-preview', name: 'Preview', command: 'harness preview' }],
+    },
+    remove: { commands: ['old setup', 'old down'], actionIds: ['old'] },
+  });
+
+  test('merges into the personal setup of the project the folder names, also through a link', async () => {
+    const { call, root, repo, read } = await projectHarness();
+    const linked = path.join(root, 'linked');
+    await symlink(repo, linked);
+    expect(await call('projects.updateSetup', update(linked))).toEqual({ status: 200, body: { result: { saved: true, projectId: 'proj_1' } } });
+    expect(await read()).toMatchObject({
+      'setup-worktree': ['harness setup', 'bun install'],
+      'setup-worktree-wait': true,
+      teardownWorktree: ['harness down'],
+      projectActions: [{ id: 'harness-preview', name: 'Preview', command: 'harness preview' }],
+      scheduledTasks: [],
+    });
+  });
+
+  test('a folder that is no OpenChamber project writes nothing', async () => {
+    const { call, projectSetup, root } = await projectHarness();
+    expect(await call('projects.updateSetup', update(path.join(root, 'elsewhere')))).toMatchObject({ status: 404, body: { error: { code: 'PROJECT_NOT_FOUND' } } });
+    expect(projectSetup.change).not.toHaveBeenCalled();
+  });
+
+  test('needs the service approval', async () => {
+    const { call, projectSetup, repo } = await projectHarness(row({ service: undefined, capabilityGrants: ['transcript', 'sessionControl', 'instructions'] }));
+    expect(await call('projects.updateSetup', update(repo))).toMatchObject({ status: 403, body: { error: { code: 'NOT_GRANTED' } } });
+    expect(projectSetup.change).not.toHaveBeenCalled();
   });
 });

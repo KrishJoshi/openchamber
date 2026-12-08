@@ -1,11 +1,15 @@
 import { OPENCHAMBER_SDK_API_VERSION, OPENCHAMBER_SDK_CHANNEL } from './api-version.ts';
-import type { GuestItem, GuestOpenCommitMessage, GuestOpenSurfaceMessage, GuestOpenWalkthroughMessage } from './contract.ts';
+import type { GuestItem, GuestOpenCommitMessage, GuestOpenPageMessage, GuestOpenSurfaceMessage, GuestOpenWalkthroughMessage } from './contract.ts';
 
 export const PROJECT_KNOWLEDGE_TABS = ['notes', 'todos', 'plans'] as const;
 export type ProjectKnowledgeTab = (typeof PROJECT_KNOWLEDGE_TABS)[number];
 export type OpenSurfaceOptions =
   | { tab: ProjectKnowledgeTab; item?: never }
   | { item: GuestItem; tab?: never };
+
+export type OpenPageOptions = {
+  item?: GuestItem;
+};
 
 export type OpenCommitRequest = {
   sha: string;
@@ -23,12 +27,13 @@ export const GUEST_WALKTHROUGH_BASE_MAX = 255;
 
 export type GuestNavigationClient = {
   openSurface: (surfaceId: string, options?: OpenSurfaceOptions) => Promise<void>;
+  openPage: (options?: OpenPageOptions) => Promise<void>;
   openCommit: (sha: string) => Promise<void>;
   openWalkthrough: (request: OpenWalkthroughRequest) => Promise<void>;
 };
 
 export const guestNavigationCalls = (
-  request: (message: GuestOpenCommitMessage | GuestOpenSurfaceMessage | GuestOpenWalkthroughMessage) => Promise<void>,
+  request: (message: GuestOpenCommitMessage | GuestOpenPageMessage | GuestOpenSurfaceMessage | GuestOpenWalkthroughMessage) => Promise<void>,
   nextId: () => string,
   refuse: (message: string) => Promise<never>,
 ): GuestNavigationClient => ({
@@ -38,6 +43,13 @@ export const guestNavigationCalls = (
     type: 'open-surface',
     id: nextId(),
     payload: options === undefined ? { surfaceId } : { surfaceId, options },
+  }),
+  openPage: (options) => request({
+    channel: OPENCHAMBER_SDK_CHANNEL,
+    v: OPENCHAMBER_SDK_API_VERSION,
+    type: 'open-page',
+    id: nextId(),
+    payload: options?.item === undefined ? {} : { item: options.item },
   }),
   openCommit: (sha) => (isGuestCommitSha(sha)
     ? request({ channel: OPENCHAMBER_SDK_CHANNEL, v: OPENCHAMBER_SDK_API_VERSION, type: 'open-commit', id: nextId(), payload: { sha } })

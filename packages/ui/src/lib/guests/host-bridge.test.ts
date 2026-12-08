@@ -37,6 +37,7 @@ const effects = (overrides: Partial<BridgeEffects> = {}): BridgeEffects => ({
   toast: overrides.toast ?? (() => {}),
   openUrl: overrides.openUrl ?? (async () => true),
   openSurface: overrides.openSurface ?? (() => ({ ok: true })),
+  openPage: overrides.openPage ?? (() => ({ ok: true })),
   writeClipboard: overrides.writeClipboard ?? (async () => true),
   compose: overrides.compose ?? (() => {}),
   attach: overrides.attach ?? (() => {}),
@@ -154,6 +155,18 @@ describe('answerGuestMessage', () => {
       payload: { surfaceId: 'git' },
     }, effects({ openSurface: () => ({ ok: false, code: 'NO_DIRECTORY', message: 'No chat or project is open.' }) }));
     expect(reply).toMatchObject({ type: 'result', id: 'oc-3b', ok: false, code: 'NO_DIRECTORY' });
+  });
+
+  test('a page request hands its item to the pane and answers with its outcome', async () => {
+    const item = { providerId: 'tasks-demo', id: 'logs:1', title: 'Logs', url: 'https://example.com', data: { worktree: '/w' } };
+    const seen: unknown[] = [];
+    const withItem: GuestMessage = { channel: OPENCHAMBER_SDK_CHANNEL, v: 1, type: 'open-page', id: 'pg-1', payload: { item } };
+    expect(await answerGuestMessage(withItem, effects({ openPage: (next) => { seen.push(next); return { ok: true }; } })))
+      .toMatchObject({ type: 'result', id: 'pg-1', ok: true });
+    const bare: GuestMessage = { channel: OPENCHAMBER_SDK_CHANNEL, v: 1, type: 'open-page', id: 'pg-2', payload: {} };
+    expect(await answerGuestMessage(bare, effects({ openPage: (next) => { seen.push(next); return { ok: false, code: 'UNSUPPORTED', message: 'No page here.' }; } })))
+      .toMatchObject({ type: 'result', id: 'pg-2', ok: false, code: 'UNSUPPORTED', error: 'No page here.' });
+    expect(seen).toEqual([item, null]);
   });
 
   test('a walkthrough request reaches the pane with its base and answers with its outcome', async () => {
